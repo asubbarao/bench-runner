@@ -7,7 +7,6 @@ COPY (
         FROM flame_boxes
         WHERE run_id = getenv('RUN_ID') AND backend = getenv('BACKEND') AND test = getenv('TEST') AND server = coalesce(nullif(getenv('SERVER'), ''), server)
     )
-    SELECT tera_render('flame.tera', {title: title, boxes: replace(boxes::VARCHAR, '<', '\u003c')}::JSON,
-                       autoescape := false, template_path := 'templates/*.tera') AS html
+    SELECT render('flame.tera', {title: title, boxes: replace(boxes::VARCHAR, '<', '\u003c')}) AS html
     FROM page
-) TO (concat(getenv('RIG_DIR'), '/flame-', getenv('BACKEND'), '-', replace(getenv('TEST'), ' ', '-'), '.html')) (FORMAT csv, HEADER false, QUOTE '', DELIMITER '\0', ESCAPE '');
+) TO (concat(getenv('RESULTS_DIR'), '/flame-', getenv('BACKEND'), '-', replace(getenv('TEST'), ' ', '-'), '.html')) (FORMAT csv, HEADER false, QUOTE '', DELIMITER '\0', ESCAPE '');

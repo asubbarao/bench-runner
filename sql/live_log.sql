@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS live_samples (
     run_id VARCHAR, backend VARCHAR, server VARCHAR, sampled_at TIMESTAMPTZ,
     connections INTEGER, waiting INTEGER,                  -- open connections, and those with a request the server has not read yet
-    segments_in BIGINT, bytes_out BIGINT,                  -- counters of the open connections; a request of the rig is one segment
+    segments_in BIGINT, bytes_out BIGINT,                  -- counters of the open connections; a request without a large body is one segment
     cpu_ticks BIGINT, memory_bytes BIGINT, threads INTEGER,
     PRIMARY KEY (run_id, backend, server, sampled_at));
 -- What the kernel said, as text, until it is turned into rows of live_samples.
@@ -13,12 +13,9 @@ CREATE TABLE IF NOT EXISTS live_raw (reading BIGINT DEFAULT nextval('live_readin
 CREATE TABLE IF NOT EXISTS live_inside (
     run_id VARCHAR, backend VARCHAR, server VARCHAR, sampled_at TIMESTAMPTZ, status INTEGER, error VARCHAR, answer VARCHAR);
 
--- live_stacks is where a Quackapi spends its CPU time right now: one second of samples. Only with LIVE=flame, because taking them slows the server.
+-- live_stacks is where a server with symbols spends its CPU time right now: one second of samples. Only with LIVE=flame, because taking them slows the server.
 CREATE TABLE IF NOT EXISTS live_stacks (
     run_id VARCHAR, backend VARCHAR, server VARCHAR, sampled_at TIMESTAMPTZ, stacks STRUCT(frames VARCHAR[], samples BIGINT)[]);
-
--- Names as people write them.
-CREATE OR REPLACE MACRO shown_name(name) AS replace(replace(replace(replace(replace(replace(replace(name, 'quackapi candidate', 'Quackapi, new build'), 'quackapi', 'Quackapi'), 'fastapi', 'FastAPI'), 'duckdb', 'DuckDB'), 'postgres', 'Postgres'), 'mysql', 'MySQL'), 'sqlite', 'SQLite');
 
 -- Counters as rates, against the sample before. A connection set that was replaced in between starts from zero again.
 CREATE OR REPLACE VIEW live_rates AS

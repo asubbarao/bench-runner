@@ -6,7 +6,7 @@
 .charts .tt circle { stroke: transparent; stroke-width: 10px } .charts .tt:hover circle { stroke: var(--ink); stroke-width: 1.5px }
 .charts h3 { margin-bottom: 4px }
 #live .who { text-align: left }
-.progress { height: 8px; margin: 12px 0; background: var(--soft); border-radius: 4px; overflow: hidden } .progress i { display: block; height: 100%; background: var(--quackapi) }
+.progress { height: 8px; margin: 12px 0; background: var(--soft); border-radius: 4px; overflow: hidden } .progress i { display: block; height: 100%; background: var(--subject) }
 #live section > h3 { margin-top: 20px }
 #live td.sql, #live th.sql { text-align: left; white-space: normal; min-width: 240px }
 </style>

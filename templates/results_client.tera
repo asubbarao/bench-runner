@@ -66,7 +66,7 @@
       const zoom = Math.min((box.width - 64) / (Math.max(...us) - Math.min(...us)), (box.height - 30) / (Math.max(...vs) - Math.min(...vs)))
       const shiftX = box.width / 2 - 18 - zoom * (Math.max(...us) + Math.min(...us)) / 2, shiftY = box.height / 2 - zoom * (Math.max(...vs) + Math.min(...vs)) / 2
       const spot = (x, y, z) => { const [u, v] = flat(x, y, z); return [shiftX + u * zoom, shiftY + v * zoom] }
-      const ink = colourOf('--ink'), quiet = colourOf('--quiet'), rule = colourOf('--rule'), ground = colourOf('--ground'), blue = colourOf('--quackapi'), orange = colourOf('--fastapi')
+      const ink = colourOf('--ink'), quiet = colourOf('--quiet'), rule = colourOf('--rule'), ground = colourOf('--ground'), blue = colourOf('--subject'), orange = colourOf('--baseline')
       const shape = points => { c.beginPath(); points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath() }
       const behind = cosT > 0 ? back : front
       // Lines on the back wall say how high a column is.
@@ -149,7 +149,7 @@
         return box
       }))
       read.textContent = wanted ? (found ? `“${search.value.trim()}” takes ${µs(found)} of ${µs(flame.total)} µs, ${(100 * found / flame.total).toFixed(0)}%.` : `No function has “${search.value.trim()}” in its name.`)
-        : zoom ? `${names[zoom[3]]}: ${µs(zoom[2])} of ${µs(flame.total)} µs. Tap the bottom box to go back.` : `${µs(flame.total)} µs of CPU per request, build ${flame.build}${flame.label ? `, ${flame.label}` : ''}.`
+        : zoom ? `${names[zoom[3]]}: ${µs(zoom[2])} of ${µs(flame.total)} µs. Tap the bottom box to go back.` : `${µs(flame.total)} µs of CPU per request${flame.build ? `, build ${flame.build}` : ''}${flame.label ? `, ${flame.label}` : ''}.`
     }
     const choose = keep => {
       const list = flames.filter(f => f.test === pick.value)

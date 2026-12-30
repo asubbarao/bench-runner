@@ -27,22 +27,9 @@ SELECT c.*, c.rps / u.rps AS times_unprofiled
 FROM counted c JOIN server_log l USING (run_id, backend, server)
 LEFT JOIN unprofiled u ON u.binary_sha256 = l.binary_sha256 AND u.backend = c.backend AND u.test = c.test AND u.connections = c.connections AND u.server = c.server;
 
--- What each part of a request looks like in a stack. A sample belongs to the matching frame nearest the end of its stack,
--- so time in malloc under the binder counts as binding. Where two rules match one function, the later rule wins.
-CREATE OR REPLACE VIEW layers AS
-SELECT UNNEST([
-    {layer: 'http', frame: '(Httplib|httplib)'},
-    {layer: 'quackapi', frame: '(QuackapiHttpServer::|duckdb::Quackapi)'},
-    {layer: 'json', frame: '(RowWriter|yyjson|JsonWrit)'},
-    {layer: 'start and end query', frame: 'duckdb::(ClientContext::|TransactionContext::|QueryResult::|PreparedStatement::)'},
-    {layer: 'open and close connection', frame: 'duckdb::(Connection::~?Connection|ClientContext::~?ClientContext|ClientContext::Destroy|ClientData::)'},
-    {layer: 'parse', frame: 'duckdb::(Parser::|ParseIterator::|StatementIterator::|ClientContext::ParseStatements)'},
-    {layer: 'bind', frame: 'duckdb::(Binder::|Planner::)'},
-    {layer: 'optimize', frame: 'duckdb::(Optimizer::|Planner::Optimize)'},
-    {layer: 'physical plan', frame: 'duckdb::PhysicalPlanGenerator::'},
-    {layer: 'execute', frame: 'duckdb::(Executor::|ExecutorTask::|PipelineTask::|PipelineExecutor::)'},
-    {layer: 'postgres client', frame: '(^PQ|^pq|duckdb::(anon::)?Postgres|QuackapiPostgres)'}
-], recursive := true);
+-- What each part of a request looks like in a stack, as the setup's rules say. A sample belongs to the matching frame nearest the end of its stack,
+-- so time in malloc under a parser counts as parsing. Where two rules match one function, the later rule wins.
+CREATE OR REPLACE VIEW layers AS SELECT layer, frame FROM project_layers;
 
 -- What the last frame of a stack was doing, whatever layer it is in.
 CREATE OR REPLACE VIEW leaf_kinds AS
@@ -96,21 +83,13 @@ SELECT run_id, backend, test, connections, server, repeat_no, function, sum(us_p
 FROM calls GROUP BY ALL;
 
 -- Counts per request over the whole load: `task-clock` is CPU milliseconds, the rest are events and system calls.
--- On a Postgres route, sendto beyond the one that answers the client is a message to Postgres.
+-- For a server with a database behind it, sendto beyond the one that answers the client is a message to the database.
 CREATE OR REPLACE VIEW request_counts AS
 SELECT run_id, backend, test, connections, server, repeat_no, UNNEST(map_keys(per_request)) AS event, UNNEST(map_values(per_request)) AS per_request
 FROM profiled_loads;
 
--- The layers in five groups, for people: what a chart calls them and the class that gives them their colour (templates/page.tera).
-CREATE OR REPLACE VIEW layer_groups AS
-SELECT UNNEST([
-    {place: 1, title: 'Plan the query', css: 'plan', layers: ['parse', 'bind', 'optimize', 'physical plan']},
-    {place: 2, title: 'Run the query', css: 'run', layers: ['execute']},
-    {place: 3, title: 'Talk to Postgres', css: 'postgres', layers: ['postgres client']},
-    {place: 4, title: 'Open connection, start and end query', css: 'session', layers: ['start and end query', 'open and close connection']},
-    {place: 5, title: 'HTTP and JSON', css: 'web', layers: ['http', 'quackapi', 'json']},
-    {place: 6, title: 'Other', css: 'rest', layers: ['other']}
-], recursive := true);
+-- The layers in a few groups, for people: what a chart calls them and the class that gives them their colour (templates/page.tera).
+CREATE OR REPLACE VIEW layer_groups AS SELECT place, title, css, layers FROM project_layer_groups;
 
 -- The boxes of a flame graph, one graph per profiled load: every start of a stack is one box, as wide as the CPU time spent under it.
 -- Sorting the stacks puts the parts of every box side by side. `stack_table` has the columns of profiled_stacks.
