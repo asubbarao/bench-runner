@@ -45,6 +45,9 @@ bench-runner run my-setup --tests "test = 'json'" --servers "server IN ('api', '
 
 `--tests` and `--servers` are SQL conditions on the columns in docs/SETUP.md. `bench-runner help` lists the other options.
 
+To check only that the servers give the same answers, use `--answers`: it asks one request per test, without load, and takes seconds. It fits in
+an automatic check, because timing does not matter there.
+
 Every call is saved as it finishes. Start again with the same `--run-id` and only the missing calls are made. `--batch 5` stops after five
 more repeats, so a long run can be done in parts.
 

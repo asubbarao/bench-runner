@@ -57,12 +57,16 @@ WITH declared AS (
            NULL::STRUCT("method" VARCHAR, target VARCHAR, connections INTEGER, body VARCHAR, rate INTEGER) AS during,
            NULL::INTEGER AS load_seconds, NULL::VARCHAR[] AS backends WHERE false
     UNION ALL BY NAME FROM project_tests
+), wanted AS (                                  -- with --answers every test becomes an 'answer' test: its sample is asked and compared, and there is no load
+    FROM declared WHERE coalesce(getenv('ANSWERS_ONLY'), '') = ''
+    UNION ALL BY NAME
+    SELECT * REPLACE ('answer' AS kind, [1] AS connections, NULL AS rate, NULL AS "during", NULL AS beside, NULL AS load_seconds) FROM declared WHERE getenv('ANSWERS_ONLY') <> ''
 )
 SELECT * REPLACE (coalesce(area, 'tests') AS area, coalesce(kind, 'speed') AS kind, coalesce(sample, target) AS sample, coalesce(headers, []) AS headers, coalesce(form, false) AS form, coalesce(expected, '200') AS expected,
                   UNNEST(coalesce(connections, CASE kind WHEN 'answer' THEN [1] ELSE [32] END)) AS connections, coalesce(reconnect, false) AS reconnect,
                   coalesce(method, CASE WHEN body IS NULL AND body_file IS NULL THEN 'GET' ELSE 'POST' END) AS method,
                   coalesce(before_load, 'true') AS before_load, coalesce(beside_clients, 0) AS beside_clients)
-FROM declared;
+FROM wanted;
 
 -- The statement that starts each server from scratch, on the server cores, and logs what was started.
 CREATE OR REPLACE VIEW server_starts AS

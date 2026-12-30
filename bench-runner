@@ -17,6 +17,7 @@ SETUP is a folder with a setup.sql (docs/SETUP.md) and maybe an env.
   --servers WHERE    which servers, as SQL on the columns of `servers`. Default: kind = 'compare'
   --repeats N        how often each test runs (10)          --seconds N   length of one measurement (5)
   --warmup TIME      load before each measurement (2s)      --batch N     stop after N more repeats; the same --run-id goes on
+  --answers          no load: ask every test's sample once and compare the answers. Picks all tests unless --tests is given
   --run-id NAME      name of the run. The same name again resumes it
   --label SERVER=TEXT  say which build a server is, such as a commit. May be repeated
   --results DIR      where everything is kept (RESULTS_DIR)  --live MODE   off, inside or flame. Default: watch from outside
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do
         --tests | --servers | --repeats | --seconds | --warmup | --batch | --run-id | --label | --results | --live) [ $# -gt 1 ] || fail "$1 needs a value" ;;
     esac
     case "$1" in
+        --answers) given[ANSWERS_ONLY]=yes; [ "$tests" = "kind = 'speed'" ] && tests=true; shift; continue ;;
         --tests) tests=$2 ;; --servers) servers=$2 ;; --repeats) given[REPEATS]=$2 ;; --seconds) given[LOAD_SECONDS]=$2 ;; --warmup) given[WARMUP]=$2 ;; --batch) given[BATCH]=$2 ;;
         --run-id) given[RUN_ID]=$2 ;; --label) case "$2" in *=*) labels+="$2"$'\n' ;; *) fail "--label wants SERVER=TEXT" ;; esac ;;
         --results) given[RESULTS_DIR]=$(realpath -m "$2") ;; --live) given[LIVE]=$2 ;;
