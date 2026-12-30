@@ -17,7 +17,7 @@ SELECT coalesce(run_id, nullif(getenv('RUN_ID'), ''), strftime(get_current_times
 FROM said;
 
 CREATE OR REPLACE VIEW project_facts AS
-SELECT * REPLACE (coalesce(baseline, 'the baseline') AS baseline, coalesce(subject, 'the server') AS subject, coalesce(about, title) AS about,
+SELECT * REPLACE (coalesce(about, title) AS about,
                   coalesce(before_run, 'true') AS before_run, coalesce(versions_command, 'true') AS versions_command)
 FROM (SELECT NULL::VARCHAR AS title, NULL::VARCHAR AS subject, NULL::VARCHAR AS baseline, NULL::VARCHAR AS about, NULL::VARCHAR AS before_run, NULL::VARCHAR AS versions_command WHERE false
       UNION ALL BY NAME FROM project);
@@ -45,7 +45,7 @@ FROM declared d CROSS JOIN given_labels g CROSS JOIN asked_labels a;
 
 -- How a page names and colours a server, also one of an old run that the setup no longer has. 'quackapi, 8 threads' is a variant of 'quackapi'.
 CREATE OR REPLACE VIEW server_roles AS
-SELECT string_split(server, ', ')[1] AS server, any_value(role) AS role, any_value(string_split(title, ', ')[1]) AS title FROM servers WHERE kind <> 'tune' GROUP BY ALL;
+SELECT server, any_value(role) AS role, any_value(title) AS title FROM servers WHERE NOT contains(server, ', ') GROUP BY ALL;
 
 -- One row per test. `target` is a rand_regex pattern, so ids vary between requests; `sample` is the one request whose answer is compared between
 -- servers. A test without `backends` runs on every backend. docs/SETUP.md explains the rest.
