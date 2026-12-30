@@ -26,7 +26,7 @@ WITH run_logged AS MATERIALIZED (                 -- first step: the run, its ma
 ), called AS MATERIALIZED (
     SELECT array_agg({call: c, receipt: quackapi_selfdispatch(executable_sql)}) AS receipts FROM statements c
 ), copies AS (                                  -- fourth step: the rows of this run as Parquet
-    SELECT run_id, unnest(['runs', 'server_log', 'measurements', 'calls', 'comparison']) AS step_table, len(called.receipts) AS calls_made,
+    SELECT run_id, unnest(['runs', 'server_log', 'measurements', 'calls', 'comparison', 'metrics']) AS step_table, len(called.receipts) AS calls_made,
            concat('COPY (FROM ', step_table, ' WHERE run_id = ''', run_id, ''') TO ''', results_dir, '/', step_table,
                   ''' (FORMAT parquet, PARTITION_BY (run_id), OVERWRITE_OR_IGNORE)') AS executable_sql
     FROM run_logged CROSS JOIN called

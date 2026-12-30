@@ -43,6 +43,8 @@ bench-runner plan my-setup                                             # what wo
 bench-runner run my-setup --tests "test = 'json'" --servers "server IN ('api', 'other')"
 ```
 
+No tests yet? [`examples/recorded-traffic`](examples/recorded-traffic) makes them from the requests your app really got.
+
 `--tests` and `--servers` are SQL conditions on the columns in docs/SETUP.md. `bench-runner help` lists the other options.
 
 To check only that the servers give the same answers, use `--answers`: it asks one request per test, without load, and takes seconds. It fits in
@@ -102,6 +104,7 @@ bench-runner sql my-setup "SELECT test, ratio, verdict FROM comparison WHERE run
 | `calls` | Call: the exact command, all that `oha` reported, CPU counters, the sample answer, the server's last output |
 | `measurements` | Call, as numbers: rate, latency, CPU per request, memory, statuses, errors |
 | `pairs`, `comparison` | Repeat, and test: the ratios and the verdict |
+| `metrics` | Number, in [the shape other tools share](docs/METRICS.md). `compare_metrics` gives a verdict on each: speed, latency, CPU and memory |
 | `problems` | Anything that went wrong |
 | `call_starts`, `dispatches` | In the database only: calls that began, and every statement the runner sent |
 

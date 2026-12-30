@@ -66,7 +66,7 @@ fi
 sql=$RUNNER_HOME/sql
 # An extension is a file named by LOAD_<NAME>, a file in EXTENSIONS_DIR, or one that this duckdb has installed.
 load() { local given="LOAD_$1" file="$EXTENSIONS_DIR/$2.duckdb_extension"; if [ -n "${!given}" ]; then echo "LOAD ${!given}"; elif [ -n "$EXTENSIONS_DIR" ] && [ -f "$file" ]; then echo "LOAD '$file'"; else echo "LOAD $2"; fi; }
-model=(-f "$sql/runner.sql" -f "$sql/defaults.sql" -f setup.sql -f "$sql/plan.sql" -f "$sql/log.sql" -f "$sql/profile_log.sql")
+model=(-f "$sql/runner.sql" -f "$sql/defaults.sql" -f setup.sql -f "$sql/plan.sql" -f "$sql/log.sql" -f "$sql/metrics.sql" -f "$sql/compare.sql" -f "$sql/profile_log.sql")
 picks=(-c "CREATE OR REPLACE VIEW picked_tests AS FROM tests WHERE ($tests)" -c "CREATE OR REPLACE VIEW picked_servers AS FROM servers WHERE ($servers)")
 runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$database" "$@"; }
 has() { "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" > /dev/null 2>&1; }
