@@ -15,7 +15,7 @@ A view may have any part of the columns listed here, in any order. The runner fi
 | Column | Meaning | If left out |
 |---|---|---|
 | `title` | Title of the pages | `Server comparison` |
-| `subject`, `baseline` | What the pages call the server being tested, and the one it is compared with | `the server`, `the baseline` |
+| `subject`, `baseline` | What the pages call the server being tested, and the one it is compared with | the title of that server |
 | `about` | A sentence for search and link previews | the title |
 | `before_run` | Shell commands run once, before the servers start. `$RESULTS_DIR` is the place for files that tests send | nothing |
 | `versions_command` | Shell command whose output is logged with the run, such as tool versions | nothing |
@@ -48,7 +48,7 @@ and `server_file(backend, server)` is its last part.
 
 | Column | Meaning | If left out |
 |---|---|---|
-| `test` | Its name | required |
+| `test` | Its name. Tests named `response <size>`, such as `response 12 MB`, are drawn together to show the effect of answer size | required |
 | `target` | Path and query as a pattern: `/items/[1-9][0-9]{0,3}` asks for another id each time. Escape `?` as `\?` | required, except for `answer` tests |
 | `sample` | One plain path. Its answer is compared between the servers | `target`, when that has no pattern in it |
 | `kind` | `speed`: a load test. `stress`: one that may leave a server stuck, repeated at most 10 times. `long`: one long load. `answer`: no load, only the answer is compared | `speed` |
@@ -70,6 +70,6 @@ and `server_file(backend, server)` is its last part.
 | View | One row per | Columns |
 |---|---|---|
 | `project_backends` | Backend, for the pages | `backend`, `title`, `family` (backends drawn together), `place` (order) |
-| `project_fixes` | Change whose effect the page should show | `run_id` of a run that had both builds in it, `kind`, `measure`, `pull_request`, `title`, `story` |
+| `project_fixes` | Change whose effect the page should show | `run_id` of a run that had both builds in it, `kind`, `measure`, `pull_request` (a full link), `title`, `story` |
 | `project_layers` | Rule that puts a function of a profile in a layer | `layer`, `frame` (a regular expression). The later rule wins |
-| `project_layer_groups` | Group of layers in the charts | `place`, `title`, `css` (`plan`, `run`, `postgres`, `session`, `web`, `rest`), `layers` |
+| `project_layer_groups` | Group of layers in the charts | `place`, `title`, `css` (`plan`, `run`, `database`, `session`, `web`, `rest`), `layers` |

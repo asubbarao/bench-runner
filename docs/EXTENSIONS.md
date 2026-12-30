@@ -1,4 +1,4 @@
-# Community extensions considered for the rig
+# Community extensions considered for the runner
 
 All 491 entries of [duckdb/community-extensions](https://github.com/duckdb/community-extensions) were read on 2026-12-23 for anything
 that helps with metrics, tracing, query introspection, system statistics, load generation, charts or live pages. No entry generates HTTP load, so `oha` stays.
@@ -11,18 +11,30 @@ that helps with metrics, tracing, query introspection, system statistics, load g
 | `quack_flamegraph` | used | Reads profiler stacks as tables (`profile.sql`) |
 | `duckfn_kuva` | used | Charts as SVG from one SQL function, about 3 ms each, with no script and nothing loaded from the internet (`live.sql`) |
 | `quickjs` | used | Draws the dashboard (`dashboard.sql`) |
-| `stats_duck` | tried, a candidate | Has `mann_whitney_u`, `ttest_2samp` and `bootstrap`, which could replace the rig's rule for `too close to call` |
+| `stats_duck` | tried, a candidate | Has `mann_whitney_u`, `ttest_2samp` and `bootstrap`, which could replace the runner's rule for `too close to call` |
 | `duckdb_query_flow` | not on DuckDB 2.0.0 | Shows running queries stage by stage. Its code needs a DuckDB 2.0.1 interface. Try it again after the upgrade, for slow analytical routes: it samples every 100 ms by default, and its own benchmark reports about 1 ms per query |
-| `sazgar` | tried, out | CPU and memory per process, but each call waits 200 ms and gives a percentage. `/proc` gives exact counters in about 3 ms. Reconsider for a rig on macOS, which has no `/proc` |
+| `sazgar` | tried, out | CPU and memory per process, but each call waits 200 ms and gives a percentage. `/proc` gives exact counters in about 3 ms. Reconsider for a runner on macOS, which has no `/proc` |
 | `system_stats` | tried, out | Memory and network of the whole machine, not of one server |
 | `miniplot` | tried, out | Many chart types, but its pages load Plotly from a CDN |
 | `quack_metrics` | read, out | Rates and latency for the `quack` protocol, not for HTTP |
 | `pyroscope` | read, out | Sends profiles to an outside server |
-| `otlp` | read, out | A telemetry receiver that commits about every 5 seconds. The rig already has its rows in tables |
+| `otlp` | read, out | A telemetry receiver that commits about every 5 seconds. The runner already has its rows in tables |
 | `lttb` | does not compile on 2.0.0 | Thins long series for charts. Two minutes of samples need no thinning |
 | `anofox_visualization` | read, out | SVG charts too, under the BSL licence |
 | `cronjob` | read, out | Schedules by the second at best. An interval stream does the same without another extension |
 | `cpt` | read, a candidate | Finds the point where a series shifts, for long runs |
 | `http_stats`, `observefs` | read, out | Watch DuckDB's own outgoing HTTP and file reads |
 | `dash`, `duckdbi`, `sqlnb` | read, out | Interactive tools for a person at the keyboard, not pages the runner can serve by itself |
-| `datadog`, `loki`, `prometheus`, `cloudwatch`, `splunk` | read, out | Read from other monitoring systems, and the rig has none |
+| `datadog`, `loki`, `prometheus`, `cloudwatch`, `splunk` | read, out | Read from other monitoring systems, and this has none |
+
+## Build one for DuckDB 2.0
+
+`INSTALL <name> FROM community` works where the extension is published for your DuckDB. Otherwise, for the ones written in Rust
+(`quack_flamegraph`, and `duckfn_kuva` without the `sed` line):
+
+```bash
+git clone https://github.com/kevintruong/quack-flamegraph && cd quack-flamegraph && git checkout 253fab90
+sed -i 's/version = "~1.10505.0"/version = "=1.20000.2"/' Cargo.toml && cargo build --release
+python3 "$HOME/quackapi/extension-ci-tools/scripts/append_extension_metadata.py" -l target/release/libquack_flamegraph.so \
+  -n quack_flamegraph -p linux_amd64 -dv v1.2.0 -ev 0.1.0 --abi-type C_STRUCT -o quack_flamegraph.duckdb_extension
+```

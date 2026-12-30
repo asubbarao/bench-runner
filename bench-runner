@@ -99,7 +99,7 @@ if [ "$LIVE" != off ]; then
     else engine+=(-cmd "$drawing"); live=(-f "$sql/live.sql" -f "$sql/serve.sql"); fi
 fi
 if [ "$command" = profile ] || [ "$LIVE" = flame ]; then
-    command -v "$PERF_BIN" > /dev/null || fail "$PERF_BIN is not installed (PERF_BIN)"
+    "$PERF_BIN" --version > /dev/null 2>&1 || fail "$PERF_BIN does not run here. Set PERF_BIN to a perf that does, such as one in /usr/lib/linux-tools"
     engine+=(-cmd "$(load FLAMEGRAPH quack_flamegraph)")
 fi
 
