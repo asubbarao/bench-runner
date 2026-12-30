@@ -34,7 +34,7 @@ WITH run_logged AS MATERIALIZED (                 -- first step: the run, its ma
     SELECT run_id, executable_sql, array_agg(quackapi_selfdispatch(executable_sql)) AS receipts FROM copies GROUP BY ALL
 ), page_to_save AS (                            -- last step: the metrics as a web page, $RESULTS_DIR/dashboard.html (dashboard.sql, templates/page.tera)
     SELECT run_id, render('save_page.tera', {wanted_run: run_id, results_dir: results_dir}) AS executable_sql
-    FROM run_logged SEMI JOIN copied USING (run_id)
+    FROM run_logged SEMI JOIN copied USING (run_id) CROSS JOIN (SELECT DISTINCT true FROM picked_tests WHERE kind <> 'answer')      -- a run that only compares answers has nothing to draw
 ), page_saved AS MATERIALIZED (
     SELECT run_id, executable_sql, array_agg(quackapi_selfdispatch(executable_sql)) AS receipts FROM page_to_save GROUP BY ALL
 )

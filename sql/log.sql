@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS calls (          -- one row per call: the exact comma
     sample_command VARCHAR, answer VARCHAR, load_cpus VARCHAR, load_json VARCHAR,
     server_before VARCHAR, server_after VARCHAR, machine_before VARCHAR, machine_after VARCHAR, server_output VARCHAR,
     PRIMARY KEY (run_id, backend, test, connections, server, repeat_no));
-CREATE TABLE IF NOT EXISTS run_progress (run_id VARCHAR PRIMARY KEY, missing BIGINT);     -- how much of its plan a run has left; written when it ends
+CREATE TABLE IF NOT EXISTS run_plans (run_id VARCHAR PRIMARY KEY, calls_planned BIGINT);     -- how many calls a run will have when it is done; written before it starts
 CREATE TABLE IF NOT EXISTS dispatches (     -- one row per statement the runner sent: the statement, its status and its error
     run_id VARCHAR, step VARCHAR, step_no INTEGER, backend VARCHAR, server VARCHAR, test VARCHAR, connections INTEGER, repeat_no INTEGER,
     status INTEGER, error VARCHAR, executable_sql VARCHAR, logged_at TIMESTAMPTZ DEFAULT current_timestamp);
@@ -50,8 +50,8 @@ SELECT run_id, backend, test, connections, server, repeat_no, against, started_a
        (steal_ticks[2] - steal_ticks[1]) / 100 AS stolen_cpu_s,       -- CPU time the host took away from this machine
        statuses, errors, sample_status,
        sample_status = expected AND map_keys(coalesce(statuses, CASE WHEN starts_with(load_command, 'true ') THEN MAP {expected: 1} ELSE MAP {} END)) = [expected] AND cardinality(coalesce(errors, MAP {})) = 0 AS all_correct,
-       CASE sample_status WHEN '422'            -- the wording of a rejection differs; the rejected fields must not
-            THEN list_sort(list_transform(from_json(body, '{"detail":[{"loc":["VARCHAR"]}]}').detail, lambda d: array_to_string(d.loc, '.')))::VARCHAR
+       CASE sample_status WHEN '422'            -- the wording of a rejection differs; the rejected fields must not. 'body.7' is a position in broken JSON, not a field
+            THEN list_sort(list_transform(from_json(body, '{"detail":[{"loc":["VARCHAR"]}]}').detail, lambda d: regexp_replace(array_to_string(d.loc, '.'), '^body\.\d+$', 'body')))::VARCHAR
             ELSE coalesce(try_cast(body AS JSON)::VARCHAR, body) END AS comparable_answer,
        coalesce(started_at >= lag(finished_at) OVER (PARTITION BY run_id ORDER BY started_at), true) AS ran_alone, load_command
 FROM counted;
@@ -112,7 +112,7 @@ FROM (SELECT m.*, c.expected FROM measurements m JOIN calls c USING (run_id, bac
 UNION ALL BY NAME
 SELECT run_id, 'call' AS step, backend, server, test, connections, repeat_no, 'overlapped the call before it' AS problem FROM measurements WHERE NOT ran_alone;
 
--- What a run came to, for whoever started it: one row per run. `valid` is what the exit code of `bench-runner run` says.
+-- What a run came to, for whoever started it: one row per run. 'partial' is one that is still going, or was stopped before its end. `valid` is what the exit code of `bench-runner run` says.
 CREATE OR REPLACE VIEW run_summary AS
 WITH verdicts AS (
     SELECT run_id, map_from_entries(array_agg({k: verdict, v: n})) AS verdicts FROM (SELECT run_id, verdict, count(verdict) AS n FROM comparison WHERE verdict <> 'baseline' GROUP BY ALL) GROUP BY ALL
@@ -126,8 +126,12 @@ WITH verdicts AS (
 ), labelled AS (
     SELECT run_id, map_from_entries(array_agg({k: server, v: label})) AS labels FROM (SELECT DISTINCT run_id, server, label FROM server_log WHERE label <> '' QUALIFY row_number() OVER (PARTITION BY run_id, server) = 1) GROUP BY ALL
 )
-SELECT r.run_id, coalesce(calls, 0) AS calls, coalesce(p.missing, 0) AS calls_missing, coalesce(verdicts, MAP {}) AS verdicts, coalesce(problems, 0) AS problems, coalesce(first_problems, []) AS first_problems,
+SELECT r.run_id, coalesce(calls, 0) AS calls, greatest(coalesce(p.calls_planned, 0) - coalesce(calls, 0), 0) AS calls_missing, coalesce(verdicts, MAP {}) AS verdicts, coalesce(problems, 0) AS problems, coalesce(first_problems, []) AS first_problems,
        coalesce(labels, MAP {}) AS labels, calls > 0 AND calls_missing = 0 AND b.steps IS NULL AND verdicts['not valid'] IS NULL AS valid,
        CASE WHEN valid THEN 'finished' WHEN calls > 0 AND calls_missing > 0 AND b.steps IS NULL THEN 'partial' ELSE 'finished with problems' END AS status, r.started_at, finished_at
 FROM runs r LEFT JOIN made USING (run_id) LEFT JOIN verdicts USING (run_id) LEFT JOIN wrong USING (run_id) LEFT JOIN broken b USING (run_id) LEFT JOIN labelled USING (run_id)
-LEFT JOIN run_progress p USING (run_id);
+LEFT JOIN run_plans p USING (run_id);
+
+-- The same, as the command prints it and GET /runs/:id answers it.
+CREATE OR REPLACE VIEW run_reports AS
+SELECT run_id, status, valid, calls, calls_missing, verdicts, problems, first_problems, labels, started_at, finished_at, getenv('RESULTS_DIR') AS results, concat(getenv('RESULTS_DIR'), '/dashboard.html') AS page FROM run_summary;

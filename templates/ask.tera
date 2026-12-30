@@ -1,0 +1,3 @@
+{# What an HTTP request asks for, as the one row of `asked`. The request came in as JSON and goes in as a quoted text. Row: request. #}
+INSERT OR REPLACE INTO asked BY NAME
+SELECT 1 AS place, UNNEST(from_json({{ request }}, '{"run_id":"VARCHAR","tests":["VARCHAR"],"servers":["VARCHAR"],"backends":["VARCHAR"],"repeats":"INTEGER","seconds":"INTEGER","warmup":"VARCHAR","labels":"MAP(VARCHAR, VARCHAR)"}'))

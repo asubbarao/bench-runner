@@ -1,6 +1,6 @@
 -- What the runner can run, as rows, made from the setup's own views (project, project_servers, project_tests). Load after the setup.
--- Every run setting comes from the environment, or from the one row of `asked` when a run was started over HTTP.
-CREATE TABLE IF NOT EXISTS asked (run_id VARCHAR, repeats INTEGER, seconds INTEGER, warmup VARCHAR, labels MAP(VARCHAR, VARCHAR));
+-- Every run setting comes from the environment, or from the one row of `asked` when a run was started over HTTP (api.sql).
+CREATE OR REPLACE TABLE asked (place INTEGER PRIMARY KEY, run_id VARCHAR, tests VARCHAR[], servers VARCHAR[], backends VARCHAR[], repeats INTEGER, seconds INTEGER, warmup VARCHAR, labels MAP(VARCHAR, VARCHAR));
 
 CREATE OR REPLACE VIEW settings AS
 WITH said AS (
@@ -37,7 +37,7 @@ WITH declared AS (
 )
 SELECT d.* REPLACE (coalesce(backend, 'main') AS backend, coalesce(against, server) AS against, coalesce(kind, 'compare') AS kind,
                     coalesce(role, CASE WHEN coalesce(against, server) = server THEN 'baseline' ELSE 'subject' END) AS role,
-                    coalesce(title, concat(upper(server[1]), server[2:])) AS title, coalesce(a.labels[server], g.labels[server], label, '') AS label,
+                    coalesce(title, concat(upper(server[1]), server[2:])) AS title, replace(coalesce(a.labels[server], g.labels[server], label, ''), '$', '') AS label,
                     coalesce(prepare, 'true') AS prepare, coalesce(ready_path, '/') AS ready_path, coalesce(bin, '/dev/null') AS bin,
                     coalesce(version_command, 'echo') AS version_command, coalesce(processes, 1) AS processes, coalesce(threads, 1) AS threads, coalesce(has_symbols, false) AS has_symbols),
        state_path(coalesce(backend, 'main'), server) AS state_path

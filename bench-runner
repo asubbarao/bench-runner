@@ -105,7 +105,7 @@ fi
 
 case "$command" in
 run | profile)
-    steps=(-f "$sql/run.sql" -c ".output" -f "$sql/report.sql"); [ "$command" = profile ] && steps=(-c ".output" -f "$sql/profile.sql")
+    steps=(-f "$sql/plan_size.sql" -f "$sql/run.sql" -c ".output" -f "$sql/report.sql"); [ "$command" = profile ] && steps=(-c ".output" -f "$sql/profile.sql")
     [ ${#live[@]} -gt 0 ] && echo "bench-runner: run $RUN_ID, live at http://127.0.0.1:$PAGE_PORT/live" >&2
     runner "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" "${live[@]}" "${steps[@]}" | tee "$RESULTS_DIR/report.txt"
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
