@@ -27,17 +27,26 @@ if [ ! -x "$tools/oha" ]; then fetch "$oha_url" "$oha_sum" "$tools/oha.part"; ch
 
 folder=${EXTENSIONS_DIR:-}
 sql() { "${RUNNER_BIN:-$tools/duckdb}" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" 2>&1; }
+signed() { "${RUNNER_BIN:-$tools/duckdb}" -no-agent -batch -init /dev/null :memory: -c "$1" 2>&1; }       # refuses an extension with a wrong signature
 works() { local file="$folder/$1.duckdb_extension"; if [ -n "$folder" ] && [ -f "$file" ]; then sql "LOAD '$file'; $2"; else sql "LOAD $1; $2"; fi > /dev/null; }
+# Query.Farm publishes its extensions for DuckDB 2.0 in a repository of its own; the community repository only holds a note that says so.
+# DuckDB keeps such an extension in a folder where only LOAD ... FROM finds it. So once DuckDB has checked its signature, it is installed again from that file, for LOAD.
+from_query_farm() {
+    local file said allow="SET allow_extension_repositories = 'allowed'"
+    said=$(signed "$allow; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX '${QUERY_FARM:-https://duckdb-extensions.query.farm}'") &&
+        said=$(signed "$allow; FORCE INSTALL $1 FROM query_farm; LOAD $1 FROM query_farm") || { echo "$said"; return; }
+    file=$(ls "$HOME"/.duckdb/extensions/v2.0.0/*/repositories/query_farm/"$1".duckdb_extension) && sql "FORCE INSTALL '$file'"
+}
 failed=0
 while IFS='|' read -r name purpose check; do
     said=''
     if ! works "$name" "$check"; then
-        # Query.Farm publishes its extensions for DuckDB 2.0 in a repository of its own; the community repository only holds a note that says so.
         case "$name" in
-            tera | shellfs | quickjs) from=query_farm; first="SET allow_extension_repositories = 'allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';" ;;
-            *) from=community; first='' ;;
-        esac
-        said=$(sql "$first FORCE INSTALL $name FROM $from; LOAD $name; $check" | grep -m 1 -A 12 Error | tr -s '\n ' ' ') || true
+            tera | shellfs | quickjs) said=$(from_query_farm "$name") ;;
+            *) said=$(sql "FORCE INSTALL $name FROM community") ;;
+        esac || true
+        [ -n "$said" ] || said=$(sql "LOAD $name; $check") || true
+        said=$(grep -m 1 -A 12 Error <<< "$said" | tr -s '\n ' ' ') || true
     fi
     if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'

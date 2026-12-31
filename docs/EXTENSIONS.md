@@ -2,7 +2,7 @@
 
 ## What the runner uses
 
-`./bench-runner install` gets these from DuckDB's community repository.
+`./bench-runner install` gets these from DuckDB's community repository, and `tera`, `shellfs` and `quickjs` from [Query.Farm's own](https://query.farm), which is where they are published for DuckDB 2.0.
 
 | Extension | What for | Source |
 |---|---|---|
