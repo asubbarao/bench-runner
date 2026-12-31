@@ -30,7 +30,15 @@ sql() { "${RUNNER_BIN:-$tools/duckdb}" -unsigned -no-agent -batch -init /dev/nul
 works() { local file="$folder/$1.duckdb_extension"; if [ -n "$folder" ] && [ -f "$file" ]; then sql "LOAD '$file'; $2"; else sql "LOAD $1; $2"; fi > /dev/null; }
 failed=0
 while IFS='|' read -r name purpose check; do
-    said=''; works "$name" "$check" || said=$(sql "FORCE INSTALL $name FROM community; LOAD $name; $check" | grep -m 1 -A 12 Error | tr -s '\n ' ' ') || true
+    said=''
+    if ! works "$name" "$check"; then
+        # Query.Farm publishes its extensions for DuckDB 2.0 in a repository of its own; the community repository only holds a note that says so.
+        case "$name" in
+            tera | shellfs | quickjs) from=query_farm; first="SET allow_extension_repositories = 'allowed'; CREATE EXTENSION REPOSITORY IF NOT EXISTS query_farm WITH PREFIX 'https://duckdb-extensions.query.farm';" ;;
+            *) from=community; first='' ;;
+        esac
+        said=$(sql "$first FORCE INSTALL $name FROM $from; LOAD $name; $check" | grep -m 1 -A 12 Error | tr -s '\n ' ' ') || true
+    fi
     if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'
 quackapi|required, from December 2026 or later. README.md says how to build it|CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
