@@ -86,9 +86,10 @@ FROM measured GROUP BY ALL;
 
 -- Each server beside its baseline. The ratio, its 95% range and the verdict are `comparison`'s; `course` is the ratio of every repeat, in order.
 CREATE OR REPLACE VIEW speeds_against_baseline AS
-SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.difference_under, c.verdict, c.not_valid_because, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
+SELECT s.*, course, u.processes, u.uneven_repeats, u.uneven_rps, u.even_rps, c.ratio, c.ratio_low, c.ratio_high, c.difference_under, c.verdict, c.not_valid_because, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
 FROM server_speeds s JOIN comparison c USING (run_id, backend, test, connections, server)
 LEFT JOIN (SELECT run_id, backend, test, connections, server, array_agg(round(ratio, 2) ORDER BY repeat_no) AS course FROM pairs WHERE ratio IS NOT NULL GROUP BY ALL) USING (run_id, backend, test, connections, server)
+LEFT JOIN (SELECT * EXCLUDE (repeats) FROM uneven_loads) u USING (run_id, backend, test, connections, server)
 WHERE NOT ends_with(server, ' threads') AND c.verdict <> 'no baseline';     -- a tuning run has no baseline beside each server
 
 -- The full runs in order: every test at least 50 times, against the baseline. Small runs answer one question each and are left out.
@@ -123,15 +124,16 @@ SELECT run_id, planned, done, {machine_changes: machine_changes, ratios_moved: r
     CASE WHEN robbed > 5 THEN concat('the host took CPU time away during ', robbed::INTEGER, '% of the measurements') END,
     CASE WHEN load_bound > 5 THEN concat('the load generator was at its limit in ', load_bound::INTEGER, '% of the measurements') END,
     CASE WHEN len(machine_changes) > 0 THEN concat('the machine changed speed after repeat ', array_to_string(list_transform(machine_changes, lambda c: concat(c.after_repeat, ' (', round(100 * abs(c.ratio - 1))::INTEGER, '% ', CASE WHEN c.ratio < 1 THEN 'slower)' ELSE 'faster)' END)), ', then ')) END,
-    CASE WHEN ratios_moved > ratios / 20 THEN concat('the comparison itself moved during the run in ', ratios_moved, ' of ', ratios, ' tests, so look at them before and after') END
+    CASE WHEN ratios_moved > ratios / 20 THEN concat('the comparison itself moved during the run in ', ratios_moved, ' of ', ratios, ' tests, so look at them before and after') END,
+    CASE WHEN uneven_tests > 0 THEN concat('in ', uneven_tests, CASE uneven_tests WHEN 1 THEN ' test' ELSE ' tests' END, ' one process of a server did nearly all the work, which makes it look slower than it is') END
 ], lambda reason: reason IS NOT NULL) AS doubts
-FROM facts LEFT JOIN steadiness USING (run_id);
+FROM facts LEFT JOIN steadiness USING (run_id) LEFT JOIN (SELECT run_id, count(DISTINCT (backend, test, connections)) AS uneven_tests FROM uneven_loads GROUP BY ALL) USING (run_id);
 
 -- Everything one page shows, as one JSON document per run.
 CREATE OR REPLACE VIEW dashboard_data AS
 WITH tests_of_run AS (
     SELECT run_id, backend, test, connections, fixed_rate, rate, missed_by,
-           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, under: difference_under, verdict: verdict, why: not_valid_because, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
+           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, under: difference_under, uneven: CASE WHEN uneven_repeats > 0 THEN {repeats: uneven_repeats, processes: processes, rps: uneven_rps, even_rps: even_rps} END, verdict: verdict, why: not_valid_because, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
                       p999: p999_ms, max: max_ms, cpu: cpu_us, memory: memory_mb, growth: memory_growth_mb, failed: failed, requests: requests, spread: spread, repeats: repeats, course: CASE WHEN role IN ('subject', 'candidate') THEN course END, command: load_command} ORDER BY server) AS servers,
            max(ratio) FILTER (WHERE role IN ('subject', 'candidate')) AS subject_ratio, coalesce(any_value(area), 'tests') AS area      -- an old test that the setup no longer has
     FROM (FROM speeds_against_baseline WHERE NOT (rate IS NOT NULL AND ends_with(test, concat(' at ', rate, '/s')))) JOIN shown_servers USING (server) LEFT JOIN (SELECT DISTINCT test, area FROM tests) USING (test) GROUP BY ALL

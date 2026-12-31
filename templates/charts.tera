@@ -83,6 +83,10 @@ const plot = ({ title, about, labels, unit, log, lines }) => {
 // A test with a fixed request rate that a server could not keep up with is judged on requests per second. Say so, and who it was.
 const missed = t => t.missed_by?.length ? `<p class="small">Asked for ${number(t.rate)} requests per second. ${t.servers.filter(s => t.missed_by.includes(s.server)).map(s => `${escape(nameOf(s.server))} answered ${number(s.rps)}`).join(' and ')}. Latency then measures a growing queue, so this compares requests per second.</p>` : ''
 
+// A server of several processes whose load landed on one of them.
+const uneven = t => t.servers.filter(s => s.uneven).map(s => `<p class="small">In ${s.uneven.repeats} of ${s.done} repeats, one of the ${s.uneven.processes} processes of ${escape(nameOf(s.server))} did nearly all the work` +
+  `${s.uneven.even_rps ? `: ${number(s.uneven.rps)} requests per second, against ${number(s.uneven.even_rps)} when the work was spread evenly` : ''}. So it looks slower here than it can be.</p>`).join('')
+
 // What opens under a test: every server's numbers, latency by percentile, every repeat, and where the time went.
 const details = t => {
   const rows = t.servers.map(s => `<tr><td><i class="key ${colour(s.server)}"></i>${escape(nameOf(s.server))}${isSubject(s.server) && versions[s.server] ? ` <code>${escape(versions[s.server])}</code>` : ''}</td>` +
@@ -111,7 +115,7 @@ const details = t => {
 
   const time = timeOf(t)
   const command = t.servers.find(s => s.command)?.command
-  return `<div class="details">${missed(t)}${table}<div class="figures">${latency}${courses}${repeats}</div>` +
+  return `<div class="details">${missed(t)}${uneven(t)}${table}<div class="figures">${latency}${courses}${repeats}</div>` +
     (time ? `<h3>Where ${us}’s CPU time goes${buildOf(time.version) ? `, build ${escape(buildOf(time.version))}` : ''}</h3>${timeBar(time)}${timeKey}` : '') +
     (command ? `<p class="small quiet">Load, the same for every server apart from the port:<br><code>${escape(command.length > 600 ? `${command.slice(0, 500)} … ${command.slice(-60)}` : command)}</code></p>` : '') + '</div>'
 }
@@ -151,7 +155,7 @@ const answer = build => {
   const tally = backends.map(b => b.backend).concat(results.map(t => t.backend)).filter((b, i, all) => all.indexOf(b) === i).map(b => [b, results.filter(t => t.backend === b)]).filter(([, list]) => list.length).map(([b, list]) =>
     `<div class="tally"><h3>${escape(store(b))}</h3><div class="bar">${verdicts.map(([kind, word]) => [kind, word, count(list, kind)]).filter(v => v[2]).map(([kind, word, n]) => `<i class="${kind}" style="flex-grow:${n}">${n}</i>`).join('')}</div>` +
     `<p class="small">${verdicts.map(([kind, word]) => [word, count(list, kind)]).filter(v => v[1]).map(([word, n]) => `${n} ${word}`).join(', ')}</p></div>`).join('')
-  const sure = results.filter(t => ['faster', 'slower'].includes(t.s.verdict)).sort((a, b) => b.s.ratio - a.s.ratio)
+  const sure = results.filter(t => ['faster', 'slower'].includes(t.s.verdict) && !t.servers.some(s => s.uneven)).sort((a, b) => b.s.ratio - a.s.ratio)      // not a test whose load landed on one process
   const where = t => `${escape(testName(t))} (${escape(joined(store(t.backend), clients(t)))})`
   const ends = sure.length ? `<p>${wins ? 'Best' : 'Closest'}: ${where(sure[0])} at ${times(sure[0].s.ratio)} ${them}’s speed.${losses ? ` Worst: ${where(sure[sure.length - 1])} at ${times(sure[sure.length - 1].s.ratio)}.` : ''}</p>` : ''
   return `<h1>${title}</h1>${ends}${broken.length && (wins || losses) ? `<p>${invalid}.</p>` : ''}<div class="tallies">${tally}</div>`

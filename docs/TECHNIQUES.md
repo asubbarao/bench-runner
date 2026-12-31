@@ -57,6 +57,13 @@ The price is that real differences around 3% end more often as "too close to cal
 "Too close to call" can mean that two servers are equal, or that the test was too noisy to tell. This is the largest lead that the 95% range leaves open. In the large run, 10 of the 14 tests that were too close to
 call are within 5%, so those are ties for most purposes. The other 4 are not known.
 
+### 6. Did all of a server's processes work?
+
+`uneven_loads`, and a note in the report and on the page.
+
+A server of several processes shares one port, and the kernel hands each new connection to one of them. With few connections, they can all land on the same one. In the large run, FastAPI has two processes, and in the 12 MB
+tests with 4 connections one of them did nearly all the work in 81 to 89 of 100 repeats. Quackapi looked 13 to 17 times faster there. In the repeats with an even spread it was 4.5 to 8 times faster. No other test of that run is flagged, and the page no longer names such a test as the best or the worst.
+
 ## Already here
 
 | Technique | Known from | In the runner |

@@ -62,6 +62,24 @@ CREATE OR REPLACE VIEW machine_changes AS SELECT * RENAME (series AS run_id, aft
 CREATE OR REPLACE VIEW ratio_changes AS
 SELECT UNNEST(series), after_place AS after_repeat, level_before AS ratio_before, level_after AS ratio_after, chance, values_before, values_after FROM level_changes('ratio_series');
 
+-- Servers of several processes whose load landed on one of them in at least 1 of 5 repeats: over 90% of the CPU time, while the server was busy. The kernel hands each new
+-- connection to one process, so a few connections can all end up at the same one. The server then looks slower than it is, and the two rates here say by how much.
+-- Only for servers whose setup says how many `processes` they have; a single connection always lands on one, so it is left out. It reads the raw calls, so it works for
+-- runs that were saved before this check existed.
+CREATE OR REPLACE VIEW uneven_loads AS
+WITH counters AS (                              -- CPU ticks of each process, before and after the load
+    SELECT run_id, backend, test, connections, server, repeat_no, l.processes,
+           list_transform([server_before, server_after], lambda s: list_transform(string_split(s, ') ')[2:], lambda p: string_split(p, ' ')[12]::BIGINT + string_split(p, ' ')[13]::BIGINT)) AS ticks
+    FROM calls JOIN server_log l USING (run_id, backend, server) WHERE l.processes > 1 AND connections > 1
+), shares AS (
+    SELECT * EXCLUDE (ticks), list_transform(list_zip(ticks[1], ticks[2]), lambda t: t[2] - t[1]) AS used, list_max(used) / nullif(list_sum(used), 0) AS busiest_share
+    FROM counters WHERE len(ticks[1]) = len(ticks[2])
+)
+SELECT run_id, backend, test, connections, server, any_value(processes) AS processes, count(busiest_share) AS repeats, count(busiest_share) FILTER (busiest_share > 0.9) AS uneven_repeats,
+       median(rps) FILTER (busiest_share > 0.9) AS uneven_rps, median(rps) FILTER (busiest_share < 0.6) AS even_rps      -- the second is NULL when no repeat was even
+FROM shares JOIN measurements USING (run_id, backend, test, connections, server, repeat_no) WHERE rps > 0
+GROUP BY ALL HAVING uneven_repeats > 0 AND uneven_repeats >= repeats / 5 AND median(server_cores_used) > 0.5;
+
 -- One row per run whose machine changed speed: where, by how much, and how many tests' ratios moved during the run.
 CREATE OR REPLACE VIEW steadiness AS
 WITH moved AS (

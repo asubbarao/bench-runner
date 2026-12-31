@@ -41,6 +41,9 @@ the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
 Under the table, `run` prints notes. If one says that the machine changed speed, or that ratios moved during the run, look at `machine_changes` and
 `ratio_changes` before you quote a result: the run may hold two different answers. It takes about 20 repeats to see that.
 
+A note that one process of a server did nearly all the work means that its connections were spread badly, which happens with few connections. The server
+looks slower than it is. The note, and `uneven_loads`, give its speed with an even spread too, if any repeat had one.
+
 ## The results
 
 Every call is saved as it finishes. Start again with the same `--run-id` and only the missing calls are made. `--batch 5` stops after five more repeats, so a long run can be done in
@@ -66,6 +69,7 @@ Parquet in `<table>/run_id=<name>/`. Only one process can open the database, so 
 | `pairs`, `comparison` | Repeat, and test: the ratios and the verdict |
 | `metrics` | Number, in [the shape other tools share](METRICS.md). `compare_metrics` gives a verdict on each: speed, latency, CPU and memory |
 | `machine_changes`, `ratio_changes` | Moment at which the machine, or one ratio, moved to another level |
+| `uneven_loads` | Test and server of several processes whose load landed on one of them |
 | `ladder_steps`, `capacity()` | Rate and server, and server: tests with `rates`. `FROM capacity(limit_ms := 10)` also asks for a 99th percentile of at most 10 ms |
 | `traced_requests`, `traces`, `trace_pauses` | Request, load and pause, from `trace` |
 | `problems` | Anything that went wrong |

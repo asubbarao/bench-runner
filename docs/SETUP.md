@@ -40,7 +40,7 @@ A view may have any part of the columns listed here, in any order. The runner fi
 | `prepare` | Shell commands run just before it starts, such as making a fresh database file | nothing |
 | `version_command` | Prints its version, for the log | nothing |
 | `bin` | The program file, whose checksum is logged | none |
-| `processes`, `threads` | For the log and the tuning charts | 1 |
+| `processes`, `threads` | How many it runs, for the log and the tuning charts. With more than one process, a run warns when a single one did nearly all the work | 1 |
 | `inside_path` | A Quackapi route that reports on the server from inside, for `--live inside` | none |
 | `has_symbols` | The live flame graph (`--live flame`) samples only servers with this set | false |
 
