@@ -31,7 +31,7 @@ works() { local file="$folder/$1.duckdb_extension"; if [ -n "$folder" ] && [ -f 
 failed=0
 while IFS='|' read -r name purpose check; do
     said=''; works "$name" "$check" || said=$(sql "FORCE INSTALL $name FROM community; LOAD $name; $check" | grep -m 1 Error) || true
-    if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:200}"; case "$purpose" in required*) failed=1 ;; esac; fi
+    if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'
 quackapi|required, from December 2026 or later. README.md says how to build it|CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
 tera|required|
