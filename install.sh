@@ -38,6 +38,7 @@ from_query_farm() {
     file=$(ls "$HOME"/.duckdb/extensions/$version/*/repositories/query_farm/"$1".duckdb_extension) && sql "FORCE INSTALL '$file'"
 }
 version=$(sql "COPY (SELECT version()) TO '/dev/stdout' (HEADER false)" | head -1)
+built() { sql "COPY (SELECT extension_version FROM duckdb_extensions() WHERE extension_name = '$1') TO '/dev/stdout' (HEADER false)" | head -1; }
 failed=0
 while IFS='|' read -r name purpose check; do
     said=''
@@ -49,9 +50,9 @@ while IFS='|' read -r name purpose check; do
         [ -n "$said" ] || said=$(sql "LOAD $name; $check") || true
         said=$(grep -m 1 -A 12 Error <<< "$said" | tr -s '\n ' ' ') || true
     fi
-    if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
+    if works "$name" "$check"; then echo "ok       $name $(built "$name")"; else echo "missing  $name $(built "$name"): $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'
-quackapi|required, from December 2026 or later. README.md says how to build it|SET quackapi_selfdispatch_max_threads = 0; CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
+quackapi|required, from December 2026 or later. README.md says how to build it|SET quackapi_job_workers = 1; CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
 tera|required|
 shellfs|required|
 quickjs|without it there is no results page|
