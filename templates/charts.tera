@@ -6,7 +6,7 @@ const number = (value, digits = 3) => value == null ? '–' : value >= 100 ? Mat
 const times = ratio => ratio == null ? '–' : (ratio >= 10 ? ratio.toFixed(0) : ratio.toFixed(2)) + '×'
 const middle = list => { const s = [...list].sort((a, b) => a - b), n = s.length; return n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2 }
 const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
-const capital = text => text[0].toUpperCase() + text.slice(1)
+const capital = text => text.includes('_') ? text : text[0].toUpperCase() + text.slice(1)      // a name from code stays as it is
 // The setup's names. Tooltips are escaped as a whole, so they take the plain names; HTML takes the escaped ones.
 const { subject, baseline } = data.project
 const [us, them, Us, Them] = [subject, baseline, capital(subject), capital(baseline)].map(escape)
@@ -51,8 +51,8 @@ const scaleOf = values => {
       `<div class="row axis" aria-hidden="true"><span></span><span class="track">${ticks.map(p => `<b style="left:${place(2 ** p)}%">${p < 0 ? '1/' + 2 ** -p : 2 ** p}×</b>`).join('')}</span><span></span></div>` }
 }
 const rangesOf = list => list.flatMap(t => t.servers.filter(s => isSubject(s.server)).flatMap(s => [s.low, s.high]))
-const main = scaleOf(rangesOf(tests.filter(t => !t.fixed_rate)))
-const pacedScale = scaleOf(rangesOf(tests.filter(t => t.fixed_rate)))
+const main = scaleOf(rangesOf(tests.filter(t => !t.rate)))
+const pacedScale = scaleOf(rangesOf(tests.filter(t => t.rate)))
 const kindOf = verdict => ({ faster: 'faster', slower: 'slower', 'not valid': 'broken', 'too few repeats': 'even few' })[verdict] ?? 'even'
 
 const ratioMark = (t, s, { place, grid }) => {
@@ -79,6 +79,9 @@ const plot = ({ title, about, labels, unit, log, lines }) => {
       return `<polyline class="${colour(l.server)}" points="${at.map(([i, v]) => `${x(i)},${y(v)}`).join(' ')}"/>` +
         at.map(([i, v]) => `<circle class="${colour(l.server)}" cx="${x(i)}" cy="${y(v)}" r="4" />`).join('') }).join('') + labels.map((label, i) => `<rect class="reach" x="${x(i) - 148 / Math.max(1, labels.length - 1)}" y="8" width="${296 / Math.max(1, labels.length - 1)}" height="150" data-tip="${escape(`${title}, ${label}\n${lines.filter(l => l.values[i] != null).map(l => `[${colour(l.server)}] ${nameOf(l.server)}\t${number(l.values[i])} ${unit}`).join('\n')}`)}"/>`).join('') + '</svg></figure>'
 }
+
+// A test with a fixed request rate that a server could not keep up with is judged on requests per second. Say so, and who it was.
+const missed = t => t.missed_by?.length ? `<p class="small">Asked for ${number(t.rate)} requests per second. ${t.servers.filter(s => t.missed_by.includes(s.server)).map(s => `${escape(nameOf(s.server))} answered ${number(s.rps)}`).join(' and ')}. Latency then measures a growing queue, so this compares requests per second.</p>` : ''
 
 // What opens under a test: every server's numbers, latency by percentile, every repeat, and where the time went.
 const details = t => {
@@ -108,9 +111,9 @@ const details = t => {
 
   const time = timeOf(t)
   const command = t.servers.find(s => s.command)?.command
-  return `<div class="details">${table}<div class="figures">${latency}${courses}${repeats}</div>` +
+  return `<div class="details">${missed(t)}${table}<div class="figures">${latency}${courses}${repeats}</div>` +
     (time ? `<h3>Where ${us}’s CPU time goes${buildOf(time.version) ? `, build ${escape(buildOf(time.version))}` : ''}</h3>${timeBar(time)}${timeKey}` : '') +
-    (command ? `<p class="small quiet">Load, the same for every server apart from the port:<br><code>${escape(command)}</code></p>` : '') + '</div>'
+    (command ? `<p class="small quiet">Load, the same for every server apart from the port:<br><code>${escape(command.length > 600 ? `${command.slice(0, 500)} … ${command.slice(-60)}` : command)}</code></p>` : '') + '</div>'
 }
 
 // CPU time by layer, in five groups that stay readable at phone width.
@@ -136,12 +139,12 @@ const testRow = (t, scale = main) => `<details class="test" data-verdict="${kind
 const verdicts = [['faster', 'faster'], ['even', 'too close to call'], ['even few', 'too few repeats'], ['slower', 'slower'], ['broken', 'not valid']]
 const severalSubjects = new Set(builds.filter(b => roleOf(b) === 'subject').map(b => b.split(', ')[0])).size > 1
 const answer = build => {
-  const results = tests.filter(t => !t.fixed_rate).map(t => ({ ...t, s: t.servers.find(s => s.server === build) })).filter(t => t.s)
+  const results = tests.filter(t => !t.rate).map(t => ({ ...t, s: t.servers.find(s => s.server === build) })).filter(t => t.s)
   const count = (list, kind) => list.filter(t => kindOf(t.s.verdict) === kind).length
   const wins = count(results, 'faster'), losses = count(results, 'slower')
   const name = severalSubjects ? escape(nameOf(build)) : us
   const title = !wins && !losses ? (count(results, 'even few') ? `Too early to say if ${name} is faster than ${them}` : `No test shows a clear difference between ${name} and ${them}`)
-    : wins > losses ? `${capital(name)} is faster than ${them} on ${wins} of ${plural(results.length, 'test')}, slower on ${losses}` : `${capital(name)} is slower than ${them} on ${losses} of ${plural(results.length, 'test')}, faster on ${wins}`
+    : wins > losses ? `${capital(name)} is faster than ${them} on ${wins} of ${plural(results.length, 'test')}, slower on ${losses || 'none'}` : `${capital(name)} is slower than ${them} on ${losses} of ${plural(results.length, 'test')}, faster on ${wins || 'none'}`
   const tally = backends.map(b => b.backend).concat(results.map(t => t.backend)).filter((b, i, all) => all.indexOf(b) === i).map(b => [b, results.filter(t => t.backend === b)]).filter(([, list]) => list.length).map(([b, list]) =>
     `<div class="tally"><h3>${escape(store(b))}</h3><div class="bar">${verdicts.map(([kind, word]) => [kind, word, count(list, kind)]).filter(v => v[2]).map(([kind, word, n]) => `<i class="${kind}" style="flex-grow:${n}">${n}</i>`).join('')}</div>` +
     `<p class="small">${verdicts.map(([kind, word]) => [word, count(list, kind)]).filter(v => v[1]).map(([word, n]) => `${n} ${word}`).join(', ')}</p></div>`).join('')
@@ -162,9 +165,9 @@ const header = `<header class="answer"><div class="wide"><p class="small run">Ru
 const chart = list => main.head + list.map(t => testRow(t)).join('')
 const speed = `<section id="tests"><h2>Every test</h2><p>The dot is the median over the repeats and the line is its 95% range. If the line does not reach 1×, the difference is unlikely to be noise. Open a test for latency, errors and every repeat.</p>` +
   `<div class="controls"><label>Find a test <input id="find-test" type="search" placeholder="${escape(`${testName(tests[0])} ${store(tests[0].backend)}`.trim().toLowerCase())}" autocomplete="off"></label><div class="switch" role="group" aria-label="Result">${[['', 'All'], ['faster', 'Faster'], ['even', 'Too close'], ['slower', 'Slower']].map(([kind, word], i) => `<button type="button" data-verdict-pick="${kind}" aria-pressed="${i === 0}">${word}</button>`).join('')}</div><span id="found" class="small quiet" aria-live="polite"></span></div>` +
-  [...new Set(tests.map(t => t.backend))].map(b => { const list = tests.filter(t => t.backend === b && !t.fixed_rate); return list.length ? `<div data-store="${escape(b)}"><h3 class="store">${escape(joined(store(b), 'requests per second').replace(/^r/, 'R'))}</h3>${chart(list)}</div>` : '' }).join('') + '</section>'
-const paced = tests.filter(t => t.fixed_rate)
-const steady = paced.length ? `<section id="steady"><h2>Latency at a fixed request rate</h2><p class="quiet">Both servers get the same number of requests per second, so this compares 99th percentile latency. 2× means half of ${them}’s.</p>${pacedScale.head + paced.map(t => testRow({ ...t, label: joined(testName(t), store(t.backend)) }, pacedScale)).join('')}</section>` : ''
+  [...new Set(tests.map(t => t.backend))].map(b => { const list = tests.filter(t => t.backend === b && !t.rate); return list.length ? `<div data-store="${escape(b)}"><h3 class="store">${escape(joined(store(b), 'requests per second').replace(/^r/, 'R'))}</h3>${chart(list)}</div>` : '' }).join('') + '</section>'
+const paced = tests.filter(t => t.rate)
+const steady = paced.length ? `<section id="steady"><h2>Latency at a fixed request rate</h2><p class="quiet">Both servers get the same number of requests per second, so this compares 99th percentile latency, or requests per second where a server could not keep up. 2× means half of ${them}’s.</p>${pacedScale.head + paced.map(t => testRow({ ...t, label: joined(testName(t), store(t.backend)) }, pacedScale)).join('')}</section>` : ''
 
 // Builds over time, on the same scale: one line per test, from the oldest build to the newest.
 {% include "charts_history.tera" %}

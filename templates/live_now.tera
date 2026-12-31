@@ -15,7 +15,7 @@
 <section><h2>The last two minutes</h2>
 <div class="charts">{% for c in charts %}<div><h3>{{ c.title }}</h3>{{ c.svg | safe }}</div>{% endfor %}</div>
 </section>
-{% if flame %}<section><h2>Where {{ flame_server }} spends its CPU time{% if flame_backend %}, {{ flame_backend }}{% endif %}</h2>
+{% if flame %}<section><h2>Where the CPU time goes: {{ flame_server }}{% if flame_backend %}, {{ flame_backend }}{% endif %}</h2>
 <p class="quiet">One second of samples, taken at {{ flame_sampled }} UTC. The width of a box is its share of the time, and a box sits on the function that called it.</p>
 <p class="keys small">{% for p in parts %}<span><i class="key {{ p.css }}"></i>{{ p.title }}</span>{% endfor %}</p>
 <div class="flame" style="height: {{ flame_height }}px">{% for b in flame %}<button type="button" class="{{ b.css }}" style="left:{{ b.x }}%;width:{{ b.w }}%;bottom:{{ b.y }}px" data-tip="{{ b.name }}

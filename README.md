@@ -71,7 +71,7 @@ ratio per repeat. The table `comparison` has a row per test and server:
 | `requests_per_s`, `against_requests_per_s` | Median of this server, and of the one it is compared with |
 | `ratio` | Median of the ratios. **Above 1, this server did better**: 1.20 is 20% more requests per second |
 | `ratio_low`, `ratio_high` | The 95% range of that median, from a sign test, so it does not assume a bell curve |
-| `judged_on` | Requests per second, or 99th percentile latency for tests with a fixed rate. Above 1 is better for both |
+| `judged_on` | Requests per second, or 99th percentile latency for tests with a fixed rate. If a server answers less than 95% of that rate, the test is judged on requests per second. Above 1 is always better |
 | `verdict` | See below |
 
 | Verdict | Meaning |

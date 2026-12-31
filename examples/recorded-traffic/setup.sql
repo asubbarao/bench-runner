@@ -1,5 +1,7 @@
 -- Benchmarks an app on the requests people really sent it: today's version beside a changed one. Nobody writes tests; the recording is the test.
 -- README.md, next to this file, says how to record and what to put in `env`.
+.read ../quackapi-layers.sql
+
 CREATE OR REPLACE TABLE recorded AS
 SELECT *, concat(path, '?' || nullif(query, '')) AS target,
        CASE WHEN method <> 'GET' THEN 'it writes' WHEN signed_in THEN 'it was signed in' WHEN status <> 200 THEN concat('it was answered with ', status)
@@ -15,7 +17,7 @@ SELECT coalesce(nullif(getenv('TITLE'), ''), 'Real traffic, before and after') A
 
 -- Each side starts on its own fresh copy of the database, so neither sees what the other did.
 CREATE OR REPLACE VIEW project_servers AS
-SELECT server, port, 'now' AS against, role, title, concat('env PORT=', port, ' DB="$RESULTS_DIR/', server, '.duckdb" sh -c "$', start_variable, '"') AS start_command,
+SELECT server, port, 'now' AS against, role, title, true AS has_symbols, concat('env PORT=', port, ' DB="$RESULTS_DIR/', server, '.duckdb" sh -c "$', start_variable, '"') AS start_command,
        concat('if [ -n "$APP_DB" ]; then rm -f "$RESULTS_DIR/', server, '.duckdb.wal"; cp "$APP_DB" "$RESULTS_DIR/', server, '.duckdb"; if [ -f "$APP_DB.wal" ]; then cp "$APP_DB.wal" "$RESULTS_DIR/', server, '.duckdb.wal"; fi; fi') AS prepare
 FROM (SELECT unnest([{server: 'now', port: 18701, role: 'baseline', title: 'Today', start_variable: 'NOW_START'}, {server: 'new', port: 18702, role: 'subject', title: 'With the change', start_variable: 'NEW_START'}], recursive := true));
 

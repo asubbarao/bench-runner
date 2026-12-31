@@ -56,14 +56,23 @@ SELECT run_id, backend, test, connections, server, repeat_no, against, started_a
        coalesce(started_at >= lag(finished_at) OVER (PARTITION BY run_id ORDER BY started_at), true) AS ran_alone, load_command
 FROM counted;
 
+-- Tests with a fixed request rate, and the servers that did not keep up: their median is below 95% of the rate. Latency then measures a queue that grows for as
+-- long as the load lasts, not the server, so such a test is judged on requests per second, for every server in it.
+CREATE OR REPLACE VIEW fixed_rates AS
+SELECT run_id, backend, test, connections, any_value(rate) AS rate, coalesce(array_agg(server ORDER BY server) FILTER (answered < 0.95 * rate), []) AS missed_by, len(missed_by) = 0 AS reached
+FROM (SELECT run_id, backend, test, connections, server, any_value(regexp_extract(load_command, '--latency-correction -q (\d+)', 1)::INTEGER) AS rate, coalesce(median(rps), 0) AS answered
+      FROM measurements WHERE contains(load_command, '--latency-correction') GROUP BY ALL)
+GROUP BY ALL;
+
 -- One row per repeat: the server and the one it is compared with, measured one right after the other, so noise on the machine hits both.
--- `ratio` is above 1 when the server did better: in requests per second, or in 99th percentile latency where a test fixes the request rate.
+-- `ratio` is above 1 when the server did better: in requests per second, or in 99th percentile latency where a test fixes the request rate and every server reached it.
 CREATE OR REPLACE VIEW pairs AS
 SELECT s.*, f.rps AS against_rps, f.comparable_answer AS against_answer, s.all_correct AND s.ran_alone AS good, f.all_correct AND f.ran_alone AS against_good,
-       CASE WHEN contains(s.load_command, '--latency-correction') THEN 'p99 latency' ELSE 'requests per second' END AS judged_on,
+       CASE WHEN r.reached THEN 'p99 latency' WHEN r.rate IS NOT NULL THEN 'requests per second, rate not reached' ELSE 'requests per second' END AS judged_on,
        CASE WHEN good AND against_good THEN CASE judged_on WHEN 'p99 latency' THEN f.p99_ms / s.p99_ms ELSE s.rps / f.rps END END AS ratio,
        CASE WHEN good AND against_good THEN s.p99_ms / f.p99_ms END AS p99_ratio
 FROM measurements s
+LEFT JOIN fixed_rates r ON r.run_id = s.run_id AND r.backend = s.backend AND r.test = s.test AND r.connections = s.connections
 LEFT JOIN measurements f ON f.run_id = s.run_id AND f.backend = s.backend AND f.test = s.test AND f.connections = s.connections AND f.repeat_no = s.repeat_no AND f.server = s.against;
 
 -- Each server beside the one it is compared with. `ratio` is the median ratio of the pairs, and `ratio_low` to `ratio_high` its

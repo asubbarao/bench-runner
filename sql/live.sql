@@ -46,7 +46,7 @@ WITH latest AS (
            count(m) AS calls_done
     FROM measurements m SEMI JOIN latest USING (run_id) LEFT JOIN so_far f USING (backend, test, connections, server) JOIN shown_servers s USING (server) JOIN shown_backends b USING (backend)
 ), running AS (                                 -- started and not finished; an old one was cut off
-    SELECT array_agg({test: concat(upper(test[1]), test[2:]), backend: b.title, connections: connections, server: v.title, repeat_no: repeat_no, repeats: r.settings.repeats, done: 100 * (repeat_no - 1) / r.settings.repeats} ORDER BY s.started_at DESC)[:1] AS running
+    SELECT array_agg({test: CASE WHEN contains(test, '_') THEN test ELSE concat(upper(test[1]), test[2:]) END, backend: b.title, connections: connections, server: v.title, repeat_no: repeat_no, repeats: r.settings.repeats, done: 100 * (repeat_no - 1) / r.settings.repeats} ORDER BY s.started_at DESC)[:1] AS running
     FROM call_starts s JOIN (SELECT run_id, settings FROM runs) r USING (run_id) JOIN shown_servers v USING (server) JOIN shown_backends b USING (backend) SEMI JOIN latest USING (run_id) ANTI JOIN calls c USING (run_id, backend, test, connections, server, repeat_no)
     WHERE started_at > current_timestamp - to_seconds(seconds + 60)
 ), inside AS (

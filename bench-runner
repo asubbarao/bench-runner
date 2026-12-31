@@ -3,6 +3,7 @@
 usage() { cat <<'U'
 Usage: bench-runner COMMAND SETUP [options]
 
+  install   download duckdb, oha and the DuckDB extensions, and say what works. It needs no SETUP
   run       run the tests and print the comparison. The last line is JSON; exit code 0: valid, 2: finished with problems or not complete, 1: could not run
   profile   run the tests once with a profiler attached, to see where the time goes
   serve     keep running: pages at / and /live, and POST /runs starts a run
@@ -25,7 +26,11 @@ U
 }
 fail() { echo "bench-runner: $*" >&2; exit 1; }
 export RUNNER_HOME; RUNNER_HOME=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-case "$1" in run | profile | serve | page | sql | plan | stop) command=$1 ;; '' | -h | --help | help) usage; exit 0 ;; *) usage >&2; exit 1 ;; esac
+case "$1" in install) ;; run | profile | serve | page | sql | plan | stop) command=$1 ;; '' | -h | --help | help) usage; exit 0 ;; *) usage >&2; exit 1 ;; esac
+tools=$RUNNER_HOME/tools
+[ -x "$tools/duckdb" ] && : "${RUNNER_BIN:=$tools/duckdb}"
+[ -x "$tools/oha" ] && : "${OHA_BIN:=$tools/oha}"
+[ "$1" = install ] && exec "$RUNNER_HOME/install.sh"
 setup=$2; [ -f "$setup/setup.sql" ] || fail "no setup.sql in '${setup:-(no folder given)}'"
 shift 2
 tests="kind = 'speed'" servers="kind = 'compare'" labels='' query=''
@@ -72,6 +77,7 @@ runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -un
 has() { "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" > /dev/null 2>&1; }
 
 for need in "$(load RUNNER_QUACKAPI quackapi)" "$(load TERA tera)" "$(load SHELLFS shellfs)"; do has "$need" || fail "this fails in $RUNNER_BIN: $need. README.md says where the extensions come from"; done
+has "$(load RUNNER_QUACKAPI quackapi); CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)" || fail "this quackapi is too old: the runner needs one from December 2026 or later. README.md says how to build it"
 engine=(-bail -cmd "$(load RUNNER_QUACKAPI quackapi)" -cmd "$(load TERA tera)" -cmd "$(load SHELLFS shellfs)")
 pages=(); drawing=$(load QUICKJS quickjs)
 if has "$drawing"; then engine+=(-cmd "$drawing"); pages=(-f "$sql/dashboard.sql"); else echo "bench-runner: no results page, because this fails: $drawing" >&2; fi
@@ -92,7 +98,7 @@ page)
     exit ;;
 esac
 
-for tool in "$OHA_BIN" jq curl taskset setsid pgrep; do command -v "$tool" > /dev/null || fail "$tool is not installed"; done
+for tool in "$OHA_BIN" jq curl ss taskset setsid pgrep; do command -v "$tool" > /dev/null || fail "$tool is not installed. \`bench-runner install\` fetches duckdb and oha, and names the rest"; done
 "$OHA_BIN" --help | grep -q -e --worker-threads || fail "$OHA_BIN is too old: it has no --worker-threads. 1.17 has it"
 live=()
 if [ "$LIVE" != off ]; then

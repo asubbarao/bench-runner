@@ -56,7 +56,7 @@ and `server_file(backend, server)` is its last part.
 | `method`, `headers`, `body` | `headers` is a list of `Name: value`. A body is sent as JSON | GET, or POST when there is a body |
 | `body_file`, `form` | A file in `$RESULTS_DIR` to send as the body. With `form`, as a file upload named `file` | none |
 | `expected` | The right status. Any other one counts as a failure | `200` |
-| `rate` | Requests per second, fixed. The verdict then uses 99th percentile latency | as fast as it goes |
+| `rate` | Requests per second, fixed. The verdict then uses 99th percentile latency, if every server keeps up with the rate | as fast as it goes |
 | `load_seconds` | Length of the load, for `long` tests | the run's setting |
 | `reconnect` | A new connection for every request | false |
 | `before_load` | Shell commands run before each load, such as putting deleted rows back. `$url` is the server's address | nothing |

@@ -1,7 +1,7 @@
 {# Part of charts.tera: the same tests across the kinds of data, more and more clients, and speed beside memory, latency and CPU. #}
 const shownServer = builds[0]
 const mine = t => t.servers.find(s => s.server === shownServer), theirs = t => t.servers.find(s => isBaseline(s.server))
-const paired = tests.filter(t => !t.fixed_rate && mine(t)?.ratio != null)
+const paired = tests.filter(t => !t.rate && mine(t)?.ratio != null)
 
 // The grid: a row for every test that ran on at least three kinds of data. The colour is the ratio, the number says it too.
 const stores = families.filter(f => paired.some(t => t.backend === f))

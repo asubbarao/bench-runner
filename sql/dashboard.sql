@@ -50,11 +50,12 @@ FROM (SELECT NULL::VARCHAR AS run_id, NULL::VARCHAR AS kind, NULL::VARCHAR AS me
 -- 95% range as `comparison`. Above 1 is better: more requests per second, a lower 99th percentile at a fixed rate, or less memory.
 CREATE OR REPLACE VIEW fix_effects AS
 WITH both_builds AS (
-    SELECT run_id, backend, test, connections, w.server AS candidate, o.server AS subject, f.measure, contains(w.load_command, '--latency-correction') AS fixed_rate,
+    SELECT run_id, backend, test, connections, w.server AS candidate, o.server AS subject, f.measure, coalesce(r.reached, false) AS fixed_rate,
            CASE WHEN f.measure = 'memory' THEN o.memory_mb / w.memory_mb WHEN fixed_rate THEN o.p99_ms / w.p99_ms ELSE w.rps / o.rps END AS gain,
            CASE WHEN f.measure = 'memory' THEN o.memory_mb WHEN fixed_rate THEN o.p99_ms ELSE o.rps END AS value_before,
            CASE WHEN f.measure = 'memory' THEN w.memory_mb WHEN fixed_rate THEN w.p99_ms ELSE w.rps END AS value_after
     FROM fixes f JOIN measurements w USING (run_id) JOIN measurements o USING (run_id, backend, test, connections, repeat_no)
+    LEFT JOIN fixed_rates r USING (run_id, backend, test, connections)
     SEMI JOIN (FROM shown_servers WHERE role = 'candidate' AND NOT is_variant) c ON c.server = w.server
     SEMI JOIN (FROM shown_servers WHERE role = 'subject' AND NOT is_variant) s ON s.server = o.server
     WHERE w.all_correct AND o.all_correct AND w.rps IS NOT NULL
@@ -73,11 +74,11 @@ LEFT JOIN comparison w ON w.run_id = s.run_id AND w.backend = s.backend AND w.te
 -- One row per test and server that was measured under load: the medians over its repeats. Up to 12 repeats are kept one by one.
 CREATE OR REPLACE VIEW server_speeds AS
 WITH measured AS (
-    SELECT *, contains(load_command, '--latency-correction') AS fixed_rate, CASE WHEN fixed_rate THEN p99_ms ELSE rps END AS shown,
+    SELECT m.*, r.rate, r.missed_by, coalesce(r.reached, false) AS fixed_rate, CASE WHEN fixed_rate THEN p99_ms ELSE rps END AS shown,
            coalesce(list_sum(map_values(statuses)), 0) - requests + coalesce(list_sum(map_values(errors)), 0) AS failed
-    FROM measurements WHERE rps IS NOT NULL
+    FROM measurements m LEFT JOIN fixed_rates r USING (run_id, backend, test, connections) WHERE rps IS NOT NULL
 )
-SELECT run_id, backend, test, connections, server, against, median(rps) AS rps, median(p50_ms) AS p50_ms, median(p90_ms) AS p90_ms, median(p99_ms) AS p99_ms,
+SELECT run_id, backend, test, connections, server, against, any_value(rate) AS rate, any_value(missed_by) AS missed_by, bool_or(fixed_rate) AS fixed_rate, median(rps) AS rps, median(p50_ms) AS p50_ms, median(p90_ms) AS p90_ms, median(p99_ms) AS p99_ms,
        median(p999_ms) AS p999_ms, max(max_ms) AS max_ms, median(cpu_us_per_request) AS cpu_us, median(memory_mb) AS memory_mb, max(memory_growth_mb) AS memory_growth_mb,
        sum(failed) AS failed, sum(requests) AS requests, max(finished_at) AS finished_at, quantile_cont(shown, [0, 0.25, 0.5, 0.75, 1]) AS spread,
        CASE WHEN count(shown) <= 12 THEN array_agg(shown ORDER BY repeat_no) END AS repeats, first(load_command ORDER BY repeat_no) AS load_command
@@ -85,7 +86,7 @@ FROM measured GROUP BY ALL;
 
 -- Each server beside its baseline. The ratio, its 95% range and the verdict are `comparison`'s; `course` is the ratio of every repeat, in order.
 CREATE OR REPLACE VIEW speeds_against_baseline AS
-SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.verdict, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats, c.judged_on = 'p99 latency' AS fixed_rate
+SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.verdict, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
 FROM server_speeds s JOIN comparison c USING (run_id, backend, test, connections, server)
 LEFT JOIN (SELECT run_id, backend, test, connections, server, array_agg(round(ratio, 2) ORDER BY repeat_no) AS course FROM pairs WHERE ratio IS NOT NULL GROUP BY ALL) USING (run_id, backend, test, connections, server)
 WHERE NOT ends_with(server, ' threads') AND c.verdict <> 'no baseline';     -- a tuning run has no baseline beside each server
@@ -95,7 +96,7 @@ CREATE OR REPLACE VIEW milestones AS
 WITH results AS (
     SELECT s.* REPLACE (max(s.finished_at) OVER (PARTITION BY s.run_id) AS finished_at), r.started_at, string_split(string_split(l.version, ', ')[1], ' ') AS words, coalesce(words[2], words[1], '') AS build
     FROM speeds_against_baseline s JOIN runs r USING (run_id) JOIN server_log l USING (run_id, backend, server) JOIN shown_servers n USING (server)
-    WHERE n.role IN ('subject', 'candidate') AND NOT s.fixed_rate AND s.repeats_done >= 50 AND s.verdict <> 'not valid' AND s.ratio IS NOT NULL
+    WHERE n.role IN ('subject', 'candidate') AND s.rate IS NULL AND s.repeats_done >= 50 AND s.verdict <> 'not valid' AND s.ratio IS NOT NULL
 )
 SELECT * EXCLUDE (words), dense_rank() OVER (ORDER BY started_at, server) AS milestone FROM results;
 
@@ -124,7 +125,7 @@ FROM facts;
 -- Everything one page shows, as one JSON document per run.
 CREATE OR REPLACE VIEW dashboard_data AS
 WITH tests_of_run AS (
-    SELECT run_id, backend, test, connections, fixed_rate,
+    SELECT run_id, backend, test, connections, fixed_rate, rate, missed_by,
            array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, verdict: verdict, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
                       p999: p999_ms, max: max_ms, cpu: cpu_us, memory: memory_mb, growth: memory_growth_mb, failed: failed, requests: requests, spread: spread, repeats: repeats, course: CASE WHEN role IN ('subject', 'candidate') THEN course END, command: load_command} ORDER BY server) AS servers,
            max(ratio) FILTER (WHERE role IN ('subject', 'candidate')) AS subject_ratio, any_value(area) AS area
