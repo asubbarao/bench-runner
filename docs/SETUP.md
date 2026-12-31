@@ -8,6 +8,9 @@ commands and file names may be relative to it.
 | `setup.sql` | The views below. It may `.read` other files |
 | `env` | Shell variables, kept out of git: paths, passwords, CPU cores. Optional; commit an `env.example` |
 
+A variable that is already set wins over `env`, so `CANDIDATE_BIN=/tmp/new-build bench-runner run ...` can point a server at another build, if `setup.sql` reads that variable with
+`getenv('CANDIDATE_BIN')`.
+
 A view may have any part of the columns listed here, in any order. The runner fills in the rest.
 
 ## `project`: one row

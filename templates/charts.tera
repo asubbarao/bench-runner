@@ -150,7 +150,7 @@ const answer = build => {
     `<p class="small">${verdicts.map(([kind, word]) => [word, count(list, kind)]).filter(v => v[1]).map(([word, n]) => `${n} ${word}`).join(', ')}</p></div>`).join('')
   const sure = results.filter(t => ['faster', 'slower'].includes(t.s.verdict)).sort((a, b) => b.s.ratio - a.s.ratio)
   const where = t => `${escape(testName(t))} (${escape(joined(store(t.backend), clients(t)))})`
-  const ends = sure.length ? `<p>Best: ${where(sure[0])} at ${times(sure[0].s.ratio)} ${them}’s speed.${sure.length > 1 ? ` Worst: ${where(sure[sure.length - 1])} at ${times(sure[sure.length - 1].s.ratio)}.` : ''}</p>` : ''
+  const ends = sure.length ? `<p>${wins ? 'Best' : 'Closest'}: ${where(sure[0])} at ${times(sure[0].s.ratio)} ${them}’s speed.${losses ? ` Worst: ${where(sure[sure.length - 1])} at ${times(sure[sure.length - 1].s.ratio)}.` : ''}</p>` : ''
   return `<h1>${title}</h1>${ends}<div class="tallies">${tally}</div>`
 }
 

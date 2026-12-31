@@ -1,0 +1,108 @@
+# Guide
+
+What the [README](../README.md) leaves out: the verdicts, the tables, the live page, runs over HTTP, and profiling.
+
+## Read the answer
+
+The last line that `run` prints is JSON, and the exit code says whether to trust the run:
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Everything ran and nothing failed |
+| 2 | Do not judge this run: something failed, or it is not complete. `problems` and `calls_missing` say what |
+| 1 | It could not run |
+
+Every repeat measures the servers one right after the other, in a shuffled order, so noise on the machine hits both. That gives one
+ratio per repeat. The table `comparison` has a row per test and server:
+
+| Column | Meaning |
+|---|---|
+| `requests_per_s`, `against_requests_per_s` | Median of this server, and of the one it is compared with |
+| `ratio` | Median of the ratios. **Above 1, this server did better**: 1.20 is 20% more requests per second |
+| `ratio_low`, `ratio_high` | The 95% range of that median, from a sign test, so it does not assume a bell curve |
+| `judged_on` | Requests per second, or 99th percentile latency for tests with a fixed rate. If a server answers less than 95% of that rate, the test is judged on requests per second. Above 1 is always better |
+| `verdict` | See below |
+
+| Verdict | Meaning |
+|---|---|
+| `faster`, `slower` | The whole range is above 1, or below 1 |
+| `too close to call` | The range includes 1 |
+| `too few repeats` | Fewer than 6 repeats |
+| `not valid` | More than 1 in 20 repeats had a wrong status or a failed request, or the answers differ |
+| `same answer` | A test of kind `answer` that matches |
+| `no baseline` | The server it is compared with did not run |
+
+The range covers noise on one machine during one run. It says nothing about other hardware, and two runs on different days can only be
+compared through their ratios. To compare two builds, run both in the same run. `load_generator_busy` near 1 means that the load generator was
+the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
+
+## The results
+
+Every call is saved as it finishes. Start again with the same `--run-id` and only the missing calls are made. `--batch 5` stops after five more repeats, so a long run can be done in
+parts.
+
+Everything is in `$RESULTS_DIR` (`--results`), by default `/tmp/bench-runner/<setup>`: a database, `runs.duckdb`, and a copy of each run as
+Parquet in `<table>/run_id=<name>/`. Only one process can open the database, so other tools should read the Parquet, or ask here:
+
+```bash
+./bench-runner sql my-setup "SELECT test, ratio, verdict FROM comparison WHERE run_id = 'monday'"
+```
+
+| Table or view | One row per |
+|---|---|
+| `runs` | Run: settings, machine, versions, and the commits of the runner (`rig_commit`) and of the setup |
+| `run_reports` | Run: the JSON that `run` prints |
+| `server_log` | Server and run: its exact command, label, checksum, start-up time and first output |
+| `calls` | Call: the exact command, all that `oha` reported, CPU counters, the sample answer, the server's last output |
+| `measurements` | Call, as numbers: rate, latency, CPU per request, memory, statuses, errors |
+| `pairs`, `comparison` | Repeat, and test: the ratios and the verdict |
+| `metrics` | Number, in [the shape other tools share](METRICS.md). `compare_metrics` gives a verdict on each: speed, latency, CPU and memory |
+| `problems` | Anything that went wrong |
+| `call_starts`, `dispatches` | In the database only: calls that began, and every statement the runner sent |
+
+A run also saves its results as one web page, `dashboard.html`, that opens anywhere. `./bench-runner page my-setup --run-id monday` makes it again
+for an older run. The servers stay up after a run so that you can try them; `./bench-runner stop my-setup` ends them.
+
+## Watch a run
+
+Open http://127.0.0.1:8200/live during a run, or `/` for the results so far. `PAGE_PORT` changes the port.
+
+| `--live` | What it does |
+|---|---|
+| left out | Reads `/proc` and the kernel's TCP counters once a second, the same way for every server |
+| `inside` | Also asks Quackapi servers about their running requests, through the setup's `inside_path`. It costs them about 4% |
+| `flame` | Also samples the server under load with `perf` and draws a flame graph. It slows the server |
+| `off` | Nothing |
+
+Watching from outside cost nothing measurable on small answers and about 2% on Postgres lookups, for both servers alike. The rate shown is wrong
+for tests that reconnect for every request, and latency is wrong for tests with a fixed rate. The final results do not use either.
+
+## Start runs over HTTP
+
+`./bench-runner serve my-setup` keeps the pages up and takes runs from other programs on the same machine. Runs wait in a queue and go one at a time.
+
+```bash
+curl -X POST http://127.0.0.1:8200/runs -H 'Content-Type: application/json' \
+  -d '{"run_id": "monday", "tests": ["square"], "repeats": 10, "labels": {"threads": "abc123"}}'
+curl http://127.0.0.1:8200/runs/monday
+```
+
+| Route | Answer |
+|---|---|
+| `POST /runs` | A job, at once. Only `run_id` is required; `tests`, `servers`, `backends`, `repeats`, `seconds`, `warmup` and `labels` are optional |
+| `GET /runs`, `GET /runs/:id` | What `run` prints. `status` is `partial` until the run ends |
+| `GET /runs/:id/comparison` | The rows of `comparison` |
+
+Tests and servers are picked by name, never by SQL. It listens on 127.0.0.1 and has no login.
+
+## See where the time goes
+
+```bash
+./bench-runner profile my-setup --tests "test = 'json'" --servers "server = 'api'" --run-id why
+RUN_ID=why BACKEND=main TEST=json SERVER=api ./bench-runner sql my-setup ".read $PWD/sql/flame.sql"     # writes flame-main-json.html
+```
+
+`profile` runs the tests with `perf` attached. That slows a server down, so its results go to `profiles` and never into `comparison`.
+`layer_time` has the CPU time per request by layer, with the rules from the setup's `project_layers`; `function_time` has it by function, and
+`request_counts` the system calls and context switches. It needs root, or `kernel.perf_event_paranoid` at 1 or lower, and servers built
+with symbols. If `/usr/bin/perf` says that it was not found for your kernel, name one that runs with `PERF_BIN`, such as `/usr/lib/linux-tools/*/perf`. Python's own functions have no names in these stacks.

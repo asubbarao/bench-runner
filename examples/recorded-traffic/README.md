@@ -10,7 +10,7 @@ You get a verdict per route, one for the whole mix, and a check that the change 
 ```bash
 cd examples/recorded-traffic
 mkdir -p /tmp/shop && cp env.example env
-PORT=18700 duckdb -unsigned /tmp/shop/shop.duckdb -cmd "LOAD quackapi" -f shop.sql &     # the app, recording
+PORT=18700 ../../tools/duckdb -unsigned /tmp/shop/shop.duckdb -cmd "LOAD quackapi" -f shop.sql &     # the app, recording
 bash traffic.sh 18700                                                                    # stands in for real use
 curl -s http://127.0.0.1:18700/recorded -o /tmp/shop/traffic.parquet
 kill %1
