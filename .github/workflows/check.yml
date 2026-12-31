@@ -13,11 +13,23 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - name: Install DuckDB, oha and the extensions
+      # DuckDB's community repository still has a Quackapi from November 2026, which is too old. This takes the newest build of its main branch that passed its tests.
+      # Once 0.3.0 is published there, this step and RUNNER_BIN can go.
+      - name: Get Quackapi, and the DuckDB it was built for
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/asubbarao/quackapi/actions/workflows/MainDistributionPipeline.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
+          gh run download "$run" --repo asubbarao/quackapi --name quackapi-v2.0.0-extension-linux_amd64 --dir "$RUNNER_TEMP/quackapi"
+          python3 -m venv "$RUNNER_TEMP/duckdb" && "$RUNNER_TEMP/duckdb/bin/pip" install --quiet duckdb-cli==2.0.0
+          duckdb=$(find "$RUNNER_TEMP/duckdb" -path '*/duckdb_cli/duckdb' -type f)
+          "$duckdb" -unsigned -no-agent -c "FORCE INSTALL '$(find "$RUNNER_TEMP/quackapi" -name quackapi.duckdb_extension | head -1)'"
+          echo "RUNNER_BIN=$duckdb" >> "$GITHUB_ENV"
+      - name: Install oha and the other extensions
         run: ./bench-runner install
       - name: Compare the answers of the first example
         run: ./bench-runner run examples/two-servers --answers
       - name: Run the first example
         run: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms
       - name: Test the flame graph file
-        run: ./tools/duckdb -bail -no-agent -init /dev/null -f flame/test.sql
+        run: '"$RUNNER_BIN" -bail -no-agent -init /dev/null -f flame/test.sql'
