@@ -1,0 +1,23 @@
+# Follows the README on a clean machine: install, compare the answers of the first example, then run it for real.
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  example:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install DuckDB, oha and the extensions
+        run: ./bench-runner install
+      - name: Compare the answers of the first example
+        run: ./bench-runner run examples/two-servers --answers
+      - name: Run the first example
+        run: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms
+      - name: Test the flame graph file
+        run: ./tools/duckdb -bail -no-agent -init /dev/null -f flame/test.sql
