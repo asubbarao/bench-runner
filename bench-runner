@@ -88,7 +88,7 @@ runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -un
 has() { said=$("$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" 2>&1 > /dev/null); }       # $said is what DuckDB answered
 
 for need in "$(load RUNNER_QUACKAPI quackapi)" "$(load TERA tera)" "$(load SHELLFS shellfs)"; do has "$need" || fail "this fails in $RUNNER_BIN: $need. README.md says where the extensions come from. DuckDB says: $said"; done
-has "$(load RUNNER_QUACKAPI quackapi); CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)" || fail "this quackapi is too old: the runner needs one from December 2026 or later. README.md says how to build it"
+has "$(load RUNNER_QUACKAPI quackapi); SET quackapi_selfdispatch_max_threads = 0; CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)" || fail "this quackapi is too old: the runner needs one from December 2026 or later. README.md says how to build it"
 engine=(-bail -cmd "$(load RUNNER_QUACKAPI quackapi)" -cmd "$(load TERA tera)" -cmd "$(load SHELLFS shellfs)")
 pages=(); drawing=$(load QUICKJS quickjs)
 if has "$drawing"; then engine+=(-cmd "$drawing"); pages=(-f "$sql/dashboard.sql"); else echo "bench-runner: no results page, because this fails: $drawing" >&2; fi

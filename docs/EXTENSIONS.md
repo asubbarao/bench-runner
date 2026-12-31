@@ -15,7 +15,7 @@
 
 ## Build one yourself
 
-This is only needed when one has no build for DuckDB 2.0.0 on your machine. For `quackapi`, `tera`, `shellfs` and `quickjs`, which are written in C++,
+This is only needed when one has no build for DuckDB 2.0.1 on your machine. For `quackapi`, `tera`, `shellfs` and `quickjs`, which are written in C++,
 take the branch for DuckDB 2.0 if there is one, and follow the README of the repository:
 
 ```bash
