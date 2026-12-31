@@ -25,7 +25,7 @@ WITH paired AS (
     FROM live_samples WINDOW w AS (PARTITION BY run_id, backend, server ORDER BY sampled_at)
 )
 SELECT run_id, backend, server, sampled_at, connections, waiting, CASE WHEN segments >= 0 THEN segments / seconds END AS rps,
-       CASE WHEN bytes >= 0 THEN bytes / 1e6 / seconds END AS mb_per_s, ticks / 100 / seconds AS cores_used, cores_used > 0.1 AS under_load,
+       CASE WHEN bytes >= 0 THEN bytes / 1e6 / seconds END AS mb_per_s, ticks / 100 / seconds AS cores_used, connections > 0 OR cores_used > 0.1 AS under_load,
        CASE WHEN under_load THEN connections * 1000 / nullif(rps, 0) END AS mean_ms,     -- every connection always has one request open
        memory_bytes / 1e6 AS memory_mb, threads
 FROM paired;

@@ -21,13 +21,13 @@ You need Linux, with `curl`, `jq`, `unzip`, `ss`, `taskset`, `setsid`, `pgrep` a
 ```bash
 git clone https://github.com/asubbarao/bench-runner && cd bench-runner
 ./bench-runner install
-./bench-runner run examples/two-servers --repeats 6 --seconds 1
+./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms
 ```
 
 `install` puts the official DuckDB 2.0.0 and the load generator [`oha`](https://github.com/hatoo/oha) into `tools/`, installs the DuckDB extensions, and says which of
-them work. If `quackapi` is listed as missing, see [below](#if-an-extension-is-missing).
+them work. If one is missing, see [below](#if-an-extension-is-missing).
 
-The run compares a small Python server that uses threads with the same one without them, and takes about a minute. At the end it prints a table and where it saved the results page.
+The run asks whether a cache makes a small Python server faster, and takes about a minute and a half. At the end it prints a table and where it saved the results page.
 Open http://127.0.0.1:8200/live while it runs. The servers stay up afterwards so that you can try them; `./bench-runner stop examples/two-servers` ends them.
 
 ## Compare your own servers
@@ -36,19 +36,19 @@ Make a folder with a `setup.sql` that says which servers there are and what to a
 
 ```sql
 CREATE OR REPLACE VIEW project AS
-SELECT 'One thread or many?' AS title, 'python3 --version' AS versions_command;
+SELECT 'Does a cache help?' AS title, 'python3 --version' AS versions_command;
 
 CREATE OR REPLACE VIEW project_servers AS
 SELECT UNNEST([
-    {server: 'threads', title: 'Threaded server', port: 18601, against: 'one', start_command: 'python3 server.py threads 18601'},
-    {server: 'one', title: 'Single-threaded server', port: 18602, against: 'one', start_command: 'python3 server.py one 18602'}
+    {server: 'cache', title: 'With a cache', port: 18601, against: 'plain', start_command: 'python3 server.py cache 18601'},
+    {server: 'plain', title: 'Without', port: 18602, against: 'plain', start_command: 'python3 server.py plain 18602'}
 ], recursive := true);
 
 CREATE OR REPLACE VIEW project_tests AS
 SELECT UNNEST([
-    {test: 'square', target: '/square/[1-9][0-9]{0,3}', sample: '/square/12', connections: [1, 8], kind: 'speed', expected: '200'},
+    {test: 'primes', target: '/primes/[1-9][0-9]{0,2}', sample: '/primes/100', connections: [1, 8], kind: 'speed', expected: '200'},
     {test: 'unknown path', target: '/nope', sample: '/nope', connections: [8], kind: 'speed', expected: '404'},
-    {test: 'not a number', target: NULL, sample: '/square/x', connections: NULL, kind: 'answer', expected: '404'}
+    {test: 'not a number', target: NULL, sample: '/primes/x', connections: NULL, kind: 'answer', expected: '404'}
 ], recursive := true);
 ```
 
@@ -56,7 +56,7 @@ SELECT UNNEST([
 
 ```bash
 ./bench-runner plan my-setup                                             # what would run
-./bench-runner run my-setup --tests "test = 'square'" --repeats 20       # pick tests and servers with SQL conditions
+./bench-runner run my-setup --tests "test = 'primes'" --repeats 20       # pick tests and servers with SQL conditions
 ./bench-runner run my-setup --answers                                    # no load: only check that the answers match, in seconds
 ```
 
@@ -72,16 +72,19 @@ No tests yet? [`examples/recorded-traffic`](examples/recorded-traffic) makes the
 | `faster`, `slower` | The whole 95% range is above 1, or below 1 |
 | `too close to call` | The range includes 1 |
 | `too few repeats` | Fewer than 6 repeats |
-| `not valid` | The answers differ, or more than 1 in 20 repeats had a failed request |
+| `not valid` | The answers differ, or in more than 1 in 20 repeats a request failed or another server kept the CPU busy. The page and `not_valid_because` say which |
 
 The range covers noise on one machine during one run. It says nothing about other hardware, and two runs on different days can only be
 compared through their ratios. To compare two builds, run both in the same run. `load_generator_busy` near 1 means that the load generator was
 the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
 
 ```bash
-./bench-runner sql my-setup "SELECT test, ratio, ratio_low, ratio_high, verdict FROM comparison"
+./bench-runner sql my-setup "SELECT test, connections, ratio, ratio_low, ratio_high, verdict FROM comparison WHERE run_id = 'monday' AND verdict <> 'baseline'"
 ```
 
+A 95% range is wrong 1 time in 20: of 20 tests where nothing changed, expect one to look faster or slower. Run it again before you believe a small difference.
+
+Results stay in `my-setup/results`, which git ignores. Name a run with `--run-id monday`, or it gets the time as its name.
 [docs/GUIDE.md](docs/GUIDE.md) covers the exit codes and JSON, every table, resuming a run, starting runs over HTTP, and profiling.
 
 ## Watch it run
@@ -91,6 +94,8 @@ the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
 With `--live flame` it also samples the server under load with Linux `perf` and draws where its CPU time goes:
 
 ![A flame graph of one second of a Quackapi server, coloured by what it is doing: planning the query, running it, HTTP and JSON.](docs/images/flame.png)
+
+To see which step of your SQL takes the time instead of which function, read [docs/FLAME.md](docs/FLAME.md). It works for any DuckDB project, without the runner.
 
 ## How it works
 
@@ -122,7 +127,7 @@ git clone --recurse-submodules https://github.com/asubbarao/quackapi ../quackapi
 ./bench-runner install      # says what works now
 ```
 
-[docs/EXTENSIONS.md](docs/EXTENSIONS.md) has the steps for the others.
+[docs/EXTENSIONS.md](docs/EXTENSIONS.md) has the sources of the others, and how to build them.
 
 ## License
 

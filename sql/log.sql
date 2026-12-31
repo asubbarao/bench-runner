@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS calls (          -- one row per call: the exact comma
     sample_command VARCHAR, answer VARCHAR, load_cpus VARCHAR, load_json VARCHAR,
     server_before VARCHAR, server_after VARCHAR, machine_before VARCHAR, machine_after VARCHAR, server_output VARCHAR,
     PRIMARY KEY (run_id, backend, test, connections, server, repeat_no));
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS others_before VARCHAR;       -- the CPU counters of the other servers, which should have nothing to do
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS others_after VARCHAR;
 CREATE TABLE IF NOT EXISTS run_plans (run_id VARCHAR PRIMARY KEY, calls_planned BIGINT);     -- how many calls a run will have when it is done; written before it starts
 CREATE TABLE IF NOT EXISTS dispatches (     -- one row per statement the runner sent: the statement, its status and its error
     run_id VARCHAR, step VARCHAR, step_no INTEGER, backend VARCHAR, server VARCHAR, test VARCHAR, connections INTEGER, repeat_no INTEGER,
@@ -28,12 +30,14 @@ WITH parsed AS (
     SELECT * EXCLUDE (load_json),
            from_json(load_json, '{"summary":{"total":"DOUBLE","slowest":"DOUBLE","sizePerRequest":"BIGINT"},"latencyPercentiles":"MAP(VARCHAR, DOUBLE)","statusCodeDistribution":"MAP(VARCHAR, BIGINT)","errorDistribution":"MAP(VARCHAR, BIGINT)"}') AS report,
            list_transform([server_before, server_after], lambda s: list_transform(string_split(s, ') ')[2:], lambda p: string_split(p, ' '))) AS processes,
+           list_transform([others_before, others_after], lambda s: list_transform(string_split(s, ') ')[2:], lambda p: string_split(p, ' '))) AS other_processes,
            list_transform([machine_before, machine_after], lambda s: list_transform(string_split(s, chr(10)), lambda c: string_split(c, ' '))) AS cores,
            string_split(answer, chr(10)) AS lines, array_to_string(lines[:-2], chr(10)) AS body, lines[-1] AS sample_status
     FROM calls
 ), counted AS (
     SELECT *, report.statusCodeDistribution AS statuses, report.errorDistribution AS errors, report.summary.total AS load_s,
            list_transform(processes, lambda s: list_sum(list_transform(s, lambda f: f[12]::BIGINT + f[13]::BIGINT)) / 100) AS server_cpu_s,
+           list_transform(other_processes, lambda s: list_sum(list_transform(s, lambda f: f[12]::BIGINT + f[13]::BIGINT)) / 100) AS others_cpu_s,
            list_transform(cores, lambda s: list_filter(s, lambda c: list_contains(list_transform(string_split(load_cpus, ','), lambda n: concat('cpu', n)), c[1]))) AS load_cores,
            list_transform(load_cores, lambda s: list_sum(list_transform(s, lambda c: list_sum(c[2:9]::BIGINT[])))) AS load_ticks,
            list_transform(load_cores, lambda s: list_sum(list_transform(s, lambda c: c[5]::BIGINT + c[6]::BIGINT))) AS load_idle_ticks,
@@ -45,6 +49,7 @@ SELECT run_id, backend, test, connections, server, repeat_no, against, started_a
        report.latencyPercentiles['p50'] * 1000 AS p50_ms, report.latencyPercentiles['p90'] * 1000 AS p90_ms, report.latencyPercentiles['p99'] * 1000 AS p99_ms,
        report.latencyPercentiles['p99.9'] * 1000 AS p999_ms, report.summary.slowest * 1000 AS max_ms, report.summary.sizePerRequest AS bytes_per_request,
        (server_cpu_s[2] - server_cpu_s[1]) * 1e6 / requests AS cpu_us_per_request, (server_cpu_s[2] - server_cpu_s[1]) / load_s AS server_cores_used,
+       (others_cpu_s[2] - others_cpu_s[1]) / load_s AS others_cores_used,     -- by the servers that were not being measured
        list_sum(list_transform(processes[2], lambda f: f[22]::BIGINT)) * 4096 / 1e6 AS memory_mb, memory_mb - list_sum(list_transform(processes[1], lambda f: f[22]::BIGINT)) * 4096 / 1e6 AS memory_growth_mb,
        1 - (load_idle_ticks[2] - load_idle_ticks[1]) / nullif(load_ticks[2] - load_ticks[1], 0) AS load_generator_busy,
        (steal_ticks[2] - steal_ticks[1]) / 100 AS stolen_cpu_s,       -- CPU time the host took away from this machine
@@ -53,7 +58,7 @@ SELECT run_id, backend, test, connections, server, repeat_no, against, started_a
        CASE sample_status WHEN '422'            -- the wording of a rejection differs; the rejected fields must not. 'body.7' is a position in broken JSON, not a field
             THEN list_sort(list_transform(from_json(body, '{"detail":[{"loc":["VARCHAR"]}]}').detail, lambda d: regexp_replace(array_to_string(d.loc, '.'), '^body\.\d+$', 'body')))::VARCHAR
             ELSE coalesce(try_cast(body AS JSON)::VARCHAR, body) END AS comparable_answer,
-       coalesce(started_at >= lag(finished_at) OVER (PARTITION BY run_id ORDER BY started_at), true) AS ran_alone, load_command
+       coalesce(started_at >= lag(finished_at) OVER (PARTITION BY run_id ORDER BY started_at), true) AND coalesce(others_cores_used < 0.1, true) AS ran_alone, load_command
 FROM counted;
 
 -- Tests with a fixed request rate, and the servers that did not keep up: their median is below 95% of the rate. Latency then measures a queue that grows for as
@@ -67,7 +72,7 @@ GROUP BY ALL;
 -- One row per repeat: the server and the one it is compared with, measured one right after the other, so noise on the machine hits both.
 -- `ratio` is above 1 when the server did better: in requests per second, or in 99th percentile latency where a test fixes the request rate and every server reached it.
 CREATE OR REPLACE VIEW pairs AS
-SELECT s.*, f.rps AS against_rps, f.comparable_answer AS against_answer, s.all_correct AND s.ran_alone AS good, f.all_correct AND f.ran_alone AS against_good,
+SELECT s.*, f.rps AS against_rps, f.comparable_answer AS against_answer, s.all_correct AND s.ran_alone AS good, f.all_correct AND f.ran_alone AS against_good, f.all_correct AS against_all_correct,
        CASE WHEN r.reached THEN 'p99 latency' WHEN r.rate IS NOT NULL THEN 'requests per second, rate not reached' ELSE 'requests per second' END AS judged_on,
        CASE WHEN good AND against_good THEN CASE judged_on WHEN 'p99 latency' THEN f.p99_ms / s.p99_ms ELSE s.rps / f.rps END END AS ratio,
        CASE WHEN good AND against_good THEN s.p99_ms / f.p99_ms END AS p99_ratio
@@ -82,6 +87,7 @@ CREATE OR REPLACE VIEW comparison AS
 WITH per_server AS (
     SELECT run_id, backend, test, connections, server, against, judged_on, len(array_agg(repeat_no)) AS repeats, count(ratio) AS pairs,
            count_if(good IS DISTINCT FROM true) AS failed_repeats, count_if(against_good IS DISTINCT FROM true) AS against_failed_repeats,
+           count_if(NOT (all_correct AND against_all_correct)) AS wrong_repeats,
            array_agg(ratio ORDER BY ratio) FILTER (ratio IS NOT NULL) AS ratios, greatest(1, floor(count(ratio) / 2 - 0.98 * sqrt(count(ratio))))::INTEGER AS low_rank,
            median(ratio) AS ratio, median(p99_ratio) AS p99_ratio, count_if(ratio > 1) / nullif(count(ratio), 0) AS pairs_won,
            median(rps) AS rps, median(against_rps) AS against_rps, min(rps) AS slowest, max(rps) AS fastest, quantile_cont(rps, 0.25) AS lower_quarter, quantile_cont(rps, 0.75) AS upper_quarter,
@@ -101,6 +107,7 @@ SELECT run_id, backend, test, connections, server, round(rps) AS requests_per_s,
             WHEN ratios[low_rank] > 1 THEN 'faster'
             WHEN ratios[-low_rank] < 1 THEN 'slower'
             ELSE 'too close to call' END AS verdict,
+       CASE WHEN verdict = 'not valid' THEN CASE WHEN answers IS DISTINCT FROM against_answers THEN 'the answers differ' WHEN wrong_repeats > 0 THEN 'requests failed' ELSE 'another server was busy meanwhile' END END AS not_valid_because,
        judged_on, round(pairs_won, 2) AS pairs_won, repeats, failed_repeats,
        round(slowest) AS slowest_repeat, round(lower_quarter) AS lower_quarter, round(upper_quarter) AS upper_quarter, round(fastest) AS fastest_repeat,
        round(p50_ms, 2) AS p50_ms, round(p99_ms, 2) AS p99_ms, round(p99_ratio, 2) AS p99_ratio, round(cpu_us) AS cpu_us_per_request,
@@ -119,7 +126,15 @@ SELECT run_id, 'call' AS step, backend, server, test, connections, repeat_no,
        concat('expected ', expected, ', sample ', sample_status, ', load ', coalesce(statuses::VARCHAR, 'none'), ', errors ', coalesce(errors::VARCHAR, 'none')) AS problem
 FROM (SELECT m.*, c.expected FROM measurements m JOIN calls c USING (run_id, backend, test, connections, server, repeat_no)) WHERE NOT all_correct
 UNION ALL BY NAME
-SELECT run_id, 'call' AS step, backend, server, test, connections, repeat_no, 'overlapped the call before it' AS problem FROM measurements WHERE NOT ran_alone;
+SELECT run_id, 'call' AS step, backend, server, test, connections, repeat_no,
+       CASE WHEN others_cores_used >= 0.1 THEN format('the servers that were not being measured used {:.1f} CPU cores', others_cores_used) ELSE 'overlapped the call before it' END AS problem FROM measurements WHERE NOT ran_alone
+UNION ALL BY NAME                               -- one row per test, with the first answer that only one side gave
+SELECT run_id, 'compare' AS step, backend, server, test, connections,
+       concat('answered ', left(coalesce(list_filter(answers, lambda a: NOT list_contains(against_answers, a))[1], answers[1], 'nothing'), 120), ', but ', against, ' answered ',
+              left(coalesce(list_filter(against_answers, lambda a: NOT list_contains(answers, a))[1], against_answers[1]), 120)) AS problem
+FROM (SELECT run_id, backend, server, against, test, connections, array_agg(DISTINCT comparable_answer ORDER BY comparable_answer) AS answers, array_agg(DISTINCT against_answer ORDER BY against_answer) AS against_answers
+      FROM pairs WHERE server <> against GROUP BY ALL)
+WHERE answers IS DISTINCT FROM against_answers AND len(list_filter(against_answers, lambda a: a IS NOT NULL)) > 0;
 
 -- What a run came to, for whoever started it: one row per run. 'partial' is one that is still going, or was stopped before its end. `valid` is what the exit code of `bench-runner run` says.
 CREATE OR REPLACE VIEW run_summary AS
@@ -137,10 +152,12 @@ WITH verdicts AS (
 )
 SELECT r.run_id, coalesce(calls, 0) AS calls, greatest(coalesce(p.calls_planned, 0) - coalesce(calls, 0), 0) AS calls_missing, coalesce(verdicts, MAP {}) AS verdicts, coalesce(problems, 0) AS problems, coalesce(first_problems, []) AS first_problems,
        coalesce(labels, MAP {}) AS labels, calls > 0 AND calls_missing = 0 AND b.steps IS NULL AND verdicts['not valid'] IS NULL AS valid,
-       CASE WHEN valid THEN 'finished' WHEN calls > 0 AND calls_missing > 0 AND b.steps IS NULL THEN 'partial' ELSE 'finished with problems' END AS status, r.started_at, finished_at
+       CASE WHEN valid THEN 'finished' WHEN calls_missing > 0 AND b.steps IS NULL THEN 'partial' ELSE 'finished with problems' END AS status, r.started_at, finished_at
 FROM runs r LEFT JOIN made USING (run_id) LEFT JOIN verdicts USING (run_id) LEFT JOIN wrong USING (run_id) LEFT JOIN broken b USING (run_id) LEFT JOIN labelled USING (run_id)
 LEFT JOIN run_plans p USING (run_id);
 
 -- The same, as the command prints it and GET /runs/:id answers it.
 CREATE OR REPLACE VIEW run_reports AS
-SELECT run_id, status, valid, calls, calls_missing, verdicts, problems, first_problems, labels, started_at, finished_at, getenv('RESULTS_DIR') AS results, concat(getenv('RESULTS_DIR'), '/dashboard.html') AS page FROM run_summary;
+SELECT run_id, status, valid, calls, calls_missing, verdicts, problems, first_problems, labels, started_at, finished_at, getenv('RESULTS_DIR') AS results,
+       CASE WHEN p.run_id IS NOT NULL THEN concat(getenv('RESULTS_DIR'), '/dashboard.html') END AS page       -- the file holds the page of the last run that saved one
+FROM run_summary LEFT JOIN (SELECT run_id FROM dispatches WHERE step = 'page' AND status = 200 QUALIFY row_number() OVER (ORDER BY logged_at DESC) = 1) p USING (run_id);

@@ -21,7 +21,7 @@ SETUP is a folder with a setup.sql (docs/SETUP.md) and maybe an env.
   --answers          no load: ask every test's sample once and compare the answers. Picks all tests unless --tests is given
   --run-id NAME      name of the run. The same name again resumes it
   --label SERVER=TEXT  say which build a server is, such as a commit. May be repeated
-  --results DIR      where everything is kept (RESULTS_DIR)  --live MODE   off, inside or flame. Default: watch from outside
+  --results DIR      where everything is kept (SETUP/results)  --live MODE   off, inside or flame. Default: watch from outside
 U
 }
 fail() { echo "bench-runner: $*" >&2; exit 1; }
@@ -53,8 +53,11 @@ cd "$setup" || exit 1
 if [ -f env ]; then before=$(export -p); set -a; . ./env || fail "env has an error"; set +a; eval "$before"; fi
 for name in "${!given[@]}"; do export "$name=${given[$name]}"; done
 export LABELS=${labels:-$LABELS}
-export RESULTS_DIR=${RESULTS_DIR:-/tmp/bench-runner/$(basename "$PWD")} RUNNER_BIN=${RUNNER_BIN:-duckdb} OHA_BIN=${OHA_BIN:-oha} PERF_BIN=${PERF_BIN:-perf} PAGE_PORT=${PAGE_PORT:-8200}
+export RESULTS_DIR=${RESULTS_DIR:-$PWD/results} RUNNER_BIN=${RUNNER_BIN:-duckdb} OHA_BIN=${OHA_BIN:-oha} PERF_BIN=${PERF_BIN:-perf} PAGE_PORT=${PAGE_PORT:-8200}
+case "$RESULTS_DIR" in *[!A-Za-z0-9/._-]*) fail "results can't go to '$RESULTS_DIR', because its path has a space or another unusual character. Choose a folder with --results" ;; esac
 mkdir -p "$RESULTS_DIR" || exit 1
+[ "$RESULTS_DIR" != "$PWD/results" ] || [ -e results/.gitignore ] || echo '*' > results/.gitignore
+[ "$command" != sql ] || [ -n "$query" ] || fail 'sql needs a query, such as "FROM comparison"'
 case "$command" in run | profile) export RUN_ID=${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}
     case "$RUN_ID" in *[!A-Za-z0-9._-]*) fail "--run-id may have letters, digits, dots, dashes and underscores" ;; esac ;; esac
 # Cores: one for the runner, one for the load, the rest for the servers.
@@ -64,7 +67,11 @@ else : "${SERVER_CPUS:=0}" "${RUNNER_CPUS:=$((cores - 1))}" "${LOAD_CPUS:=$((cor
 export SERVER_CPUS RUNNER_CPUS LOAD_CPUS
 
 if [ "$command" = stop ]; then
-    for pid in "$RESULTS_DIR"/*.pid; do [ -s "$pid" ] && pkill -TERM -s "$(cat "$pid")" && echo "stopped $(basename "$pid" .pid)"; rm -f "$pid"; done
+    for file in "$RESULTS_DIR"/*.pid; do             # the mark in the environment shows that the process is still ours, and not a later one with the same number
+        [ -s "$file" ] || continue
+        for pid in $(pgrep -s "$(cat "$file")"); do grep -qsz "BENCH_RUNNER_SERVER=${file%.pid}$" "/proc/$pid/environ" && kill "$pid" && stopped=${file%.pid}; done
+        [ "$stopped" = "${file%.pid}" ] && echo "stopped $(basename "$file" .pid)"; rm "$file"
+    done
     exit 0
 fi
 

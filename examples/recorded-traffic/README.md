@@ -9,14 +9,14 @@ You get a verdict per route, one for the whole mix, and a check that the change 
 
 ```bash
 cd examples/recorded-traffic
-mkdir -p /tmp/shop && cp env.example env
+mkdir -p /tmp/shop && rm -f /tmp/shop/* && cp env.example env
 PORT=18700 ../../tools/duckdb -unsigned /tmp/shop/shop.duckdb -cmd "LOAD quackapi" -f shop.sql &     # the app, recording
 bash traffic.sh 18700                                                                    # stands in for real use
-curl -s http://127.0.0.1:18700/recorded -o /tmp/shop/traffic.parquet
+curl -sf http://127.0.0.1:18700/recorded -o /tmp/shop/traffic.parquet
 kill %1
 
 ../../bench-runner run . --repeats 8 --seconds 1 --warmup 1s      # how much faster, per route and for the real mix (3 minutes)
-../../bench-runner run . --answers --run-id answers               # the 50 commonest addresses: same answers? (20 seconds; run `../../bench-runner stop .` first)
+../../bench-runner run . --answers --run-id answers               # the 50 commonest addresses: same answers? (20 seconds)
 ../../bench-runner sql . "SELECT left_out_because, count(*) AS requests FROM recorded GROUP BY ALL"
 ```
 

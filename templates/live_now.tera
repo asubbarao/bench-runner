@@ -10,7 +10,7 @@
 <tr><th>Server</th><th>State</th><th>Requests/s</th><th>Mean latency, ms</th><th>Connections</th><th>Waiting</th><th>CPU cores</th><th>Memory, MB</th><th>Threads</th></tr>
 {% for s in servers %}<tr><td><span class="dot" style="background: {{ s.color }}"></span>{{ s.server }}{% if s.backend %}, {{ s.backend }}{% endif %}</td><td>{{ s.state }}</td><td>{{ s.rps }}</td><td>{{ s.mean_ms }}</td><td>{{ s.connections }}</td><td>{{ s.waiting }}</td><td>{{ s.cores }}</td><td>{{ s.memory }}</td><td>{{ s.threads }}</td></tr>
 {% endfor %}</table></div>
-<p class="quiet small">Read from the kernel, the same way for every server. Waiting: connections whose request the server has not read yet.</p>
+<p class="quiet small">Read from the kernel, the same way for every server. Waiting: connections whose request the server has not read yet. A server that closes the connection after every answer shows too few requests here; the calls below count them right.</p>
 </section>
 <section><h2>The last two minutes</h2>
 <div class="charts">{% for c in charts %}<div><h3>{{ c.title }}</h3>{{ c.svg | safe }}</div>{% endfor %}</div>

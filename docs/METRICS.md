@@ -1,7 +1,6 @@
 # One shape for every number
 
-Tools that measure something can share their readers (comparisons, charts, exports) if a number looks the same everywhere. This is that shape. It is also
-what the self-improvement chain stores, as `signals.metrics` and `signals.metric_kinds`.
+Tools that measure something can share their readers (comparisons, charts, exports) if a number looks the same everywhere. This is that shape.
 
 `metrics`, one row per number:
 
@@ -33,7 +32,7 @@ Every run saves `metrics/run_id=<name>/` beside its other Parquet. `source` is `
 `comparison` judges a server on its speed alone. `compare_metrics` judges every number, from any tool. It needs only the two relations above:
 
 ```bash
-bench-runner sql my-setup "SELECT subject['test'] AS test, name, ratio, ratio_low, ratio_high, verdict FROM compare_metrics('server', 'now')"
+./bench-runner sql my-setup "SELECT subject['test'] AS test, name, ratio, ratio_low, ratio_high, verdict FROM compare_metrics('server', 'now')"
 ```
 
 For numbers of your own, load `sql/compare.sql` into any DuckDB 2.0. Here two PDF readers read the same documents, so the document makes the pair:

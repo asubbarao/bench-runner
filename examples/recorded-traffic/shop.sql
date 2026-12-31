@@ -15,4 +15,5 @@ INSERT INTO orders BY NAME SELECT (SELECT max(id) + 1 FROM orders)::INTEGER AS i
 FROM quackapi_record();
 CREATE ROUTE recorded GET '/recorded' FORMAT parquet AS
 SELECT id, route, method, path, query, signed_in, status, duration_ms FROM quackapi_recorded() WHERE route <> 'recorded';
+SET threads = 1;               -- requests already run side by side, so none needs several cores
 FROM quackapi_serve(getenv('PORT')::INTEGER, access_log := false, http_client := 'httplib', block := true);

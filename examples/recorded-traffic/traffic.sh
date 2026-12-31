@@ -1,6 +1,7 @@
 #!/bin/bash
 # Stands in for an afternoon of real use of shop.sql on port $1: mostly a few busy customers, some orders, a report now and then, and requests that a benchmark must leave out.
 url=http://127.0.0.1:$1
+curl -s -o /dev/null --retry 60 --retry-connrefused --retry-delay 1 "$url/" || { echo "nothing answers on port $1" >&2; exit 1; }
 for i in $(seq 400); do
     case $((i % 10)) in
         0) echo "url = \"$url/regions?min_amount=$((i % 3 * 100))\"" ;;

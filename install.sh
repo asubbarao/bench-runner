@@ -1,6 +1,6 @@
 #!/bin/bash
 # Puts what the runner needs into tools/: the official DuckDB 2.0.0 and oha, both checked against a fixed checksum, and installs the DuckDB extensions.
-# `bench-runner install` calls it. Run it again at any time: what is there already is kept. An extension that you built yourself: README.md, "Set up".
+# `bench-runner install` calls it. Run it again at any time: what is there already is kept. An extension that you built yourself: README.md, "If an extension is missing".
 set -euo pipefail
 tools=$(cd "$(dirname "$0")" && pwd)/tools; mkdir -p "$tools"
 case "$(uname -s) $(uname -m)" in
@@ -30,10 +30,10 @@ sql() { "${RUNNER_BIN:-$tools/duckdb}" -unsigned -no-agent -batch -init /dev/nul
 works() { local file="$folder/$1.duckdb_extension"; if [ -n "$folder" ] && [ -f "$file" ]; then sql "LOAD '$file'; $2"; else sql "LOAD $1; $2"; fi > /dev/null; }
 failed=0
 while IFS='|' read -r name purpose check; do
-    works "$name" "$check" || sql "FORCE INSTALL $name FROM community" > /dev/null || true
-    if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; case "$purpose" in required*) failed=1 ;; esac; fi
+    said=''; works "$name" "$check" || said=$(sql "FORCE INSTALL $name FROM community" | head -n 1) || true
+    if works "$name" "$check"; then echo "ok       $name"; else echo "missing  $name: $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:200}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'
-quackapi|required. No build from December 2026 or later was found. README.md says how to build it|CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
+quackapi|required, from December 2026 or later. README.md says how to build it|CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
 tera|required|
 shellfs|required|
 quickjs|without it there is no results page|
@@ -41,4 +41,4 @@ duckfn_kuva|without it there is no live page|
 quack_flamegraph|without it there are no flame graphs|
 L
 [ "$failed" = 0 ] || exit 1
-echo "Ready. Try: ./bench-runner run examples/two-servers --repeats 6 --seconds 1"
+echo "Ready. Try: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms"

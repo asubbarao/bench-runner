@@ -41,8 +41,8 @@ A view may have any part of the columns listed here, in any order. The runner fi
 | `version_command` | Prints its version, for the log | nothing |
 | `bin` | The program file, whose checksum is logged | none |
 | `processes`, `threads` | For the log and the tuning charts | 1 |
-| `inside_path` | A Quackapi route that reports on the server from inside, for `LIVE=inside` | none |
-| `has_symbols` | The live flame graph (`LIVE=flame`) samples only servers with this set | false |
+| `inside_path` | A Quackapi route that reports on the server from inside, for `--live inside` | none |
+| `has_symbols` | The live flame graph (`--live flame`) samples only servers with this set | false |
 
 Two macros help: `state_path(backend, server)` is the start of the name of every file that belongs to one server, inside `$RESULTS_DIR`,
 and `server_file(backend, server)` is its last part.

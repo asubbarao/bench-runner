@@ -9,6 +9,7 @@ SELECT '{{ run_id }}' AS run_id, '{{ backend }}' AS backend, '{{ test }}' AS tes
        * REPLACE (CASE WHEN strlen(answer) > 100000 THEN concat('md5 ', md5(array_to_string(string_split(answer, chr(10))[:-2], chr(10))), chr(10), string_split(answer, chr(10))[-1]) ELSE answer END AS answer)
 FROM read_json($src$
     server() { pgrep -s "$(cat {{ state_path }}.pid)" | xargs -I{} cat /proc/{}/stat; }
+    others() { for file in {{ results_dir }}/*.pid; do [ "$file" = {{ state_path }}.pid ] || pgrep -s "$(cat "$file")"; done | xargs -I{} cat /proc/{}/stat; }
     machine() { grep -E '^cpu[0-9]' /proc/stat; }
     now() { date -u +%FT%T.%3NZ; }
     started=$(now)
@@ -16,12 +17,12 @@ FROM read_json($src$
     {{ before_load }}
     {{ beside_command }} > /dev/null 2>&1 & beside=$!
     {{ load }} -z {{ warmup }} {{ request }} > /dev/null
-    load_started=$(now); server_before=$(server); machine_before=$(machine)
+    load_started=$(now); server_before=$(server); others_before=$(others); machine_before=$(machine)
     load=$({{ load }} -z {{ seconds }}s {{ request }})
-    machine_after=$(machine); server_after=$(server)
+    machine_after=$(machine); others_after=$(others); server_after=$(server)
     kill $beside 2> /dev/null
     {{ sample_command }} | jq -Rsc --arg started_at "$started" --arg load_started_at "$load_started" --arg finished_at "$(now)" --arg load_json "${load:-null}" \
-        --arg server_before "$server_before" --arg server_after "$server_after" --arg machine_before "$machine_before" --arg machine_after "$machine_after" \
+        --arg server_before "$server_before" --arg server_after "$server_after" --arg others_before "$others_before" --arg others_after "$others_after" --arg machine_before "$machine_before" --arg machine_after "$machine_after" \
         --arg server_output "$(tail -c 500 {{ state_path }}.log)" '$ARGS.named + {answer: .}'
 |$src$, hive_partitioning := false, columns := {started_at: 'TIMESTAMPTZ', load_started_at: 'TIMESTAMPTZ', finished_at: 'TIMESTAMPTZ', load_json: 'VARCHAR', server_before: 'VARCHAR',
-    server_after: 'VARCHAR', machine_before: 'VARCHAR', machine_after: 'VARCHAR', server_output: 'VARCHAR', answer: 'VARCHAR'})
+    server_after: 'VARCHAR', others_before: 'VARCHAR', others_after: 'VARCHAR', machine_before: 'VARCHAR', machine_after: 'VARCHAR', server_output: 'VARCHAR', answer: 'VARCHAR'})

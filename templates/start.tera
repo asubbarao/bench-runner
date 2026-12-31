@@ -1,26 +1,29 @@
-{# Starts one server from scratch and logs it. Row: a row of server_starts. The old server is found by its pid file and port.
+{# Starts one server from scratch and logs it. Row: a row of server_starts. The old server is found by its pid file; `mark` makes sure that the number still belongs to it.
    A server counts as ready only if nothing else held the port and its own process is the one still running. #}
 INSERT OR REPLACE INTO server_log BY NAME
 SELECT '{{ run_id }}' AS run_id, '{{ backend }}' AS backend, '{{ server }}' AS server, * REPLACE (output[-2000:] AS output),
        {{ processes }} AS processes, {{ threads }} AS threads, {{ port }} AS port, $label${{ label }}$label$ AS label, $cmd${{ start_command }}$cmd$ AS start_command
 FROM read_json($src$
+    old=''; taken=''
     if [ -s {{ state_path }}.pid ]; then
-        pkill -TERM -s "$(cat {{ state_path }}.pid)" -f {{ port }}
-        timeout 20 tail --pid="$(cat {{ state_path }}.pid)" -f /dev/null
+        for pid in $(pgrep -s "$(cat {{ state_path }}.pid)"); do grep -qsz 'BENCH_RUNNER_SERVER={{ state_path }}$' /proc/$pid/environ && kill $pid && old="$old --pid=$pid"; done
+        [ -z "$old" ] || timeout 20 tail $old -f /dev/null
+        rm {{ state_path }}.pid
     fi
     {{ prepare }}
     curl -s --max-time 2 '{{ url }}{{ ready_path }}' > /dev/null && taken=yes
     started=$(date -u +%FT%T.%3NZ)
-    setsid --fork sh -c 'echo $$ > {{ state_path }}.pid; exec "$@"' sh {{ start_command }} > {{ state_path }}.log 2>&1 < /dev/null
     ready=false
+    if [ -n "$taken" ]; then echo "port {{ port }} was already in use" > {{ state_path }}.log
+    else BENCH_RUNNER_SERVER={{ state_path }} setsid --fork sh -c 'echo $$ > {{ state_path }}.pid; exec "$@"' sh {{ start_command }} > {{ state_path }}.log 2>&1 < /dev/null; fi
     for i in $(seq 1500); do
+        [ -z "$taken" ] || break
         curl -s --max-time 5 '{{ url }}{{ ready_path }}' > /dev/null && ready=true && break
         [ $i -gt 100 ] && ! pgrep -s "$(cat {{ state_path }}.pid)" > /dev/null && break
         sleep 0.02
     done
     ready_at=$(date -u +%FT%T.%3NZ)
-    pgrep -s "$(cat {{ state_path }}.pid)" > /dev/null || ready=false
-    if [ -n "$taken" ]; then ready=false; echo "port {{ port }} was already in use" >> {{ state_path }}.log; fi
+    [ -n "$taken" ] || pgrep -s "$(cat {{ state_path }}.pid)" > /dev/null || ready=false
     tail -c 2000 {{ state_path }}.log | jq -Rsc --arg started_at "$started" --arg ready_at "$ready_at" --argjson ready "$ready" \
         --arg version "$({{ version_command }} 2>&1)" --arg binary_sha256 "$(sha256sum {{ bin }} | cut -d' ' -f1)" '$ARGS.named + {output: .}'
 |$src$, hive_partitioning := false, columns := {started_at: 'TIMESTAMPTZ', ready_at: 'TIMESTAMPTZ', ready: 'BOOLEAN', version: 'VARCHAR', binary_sha256: 'VARCHAR', output: 'VARCHAR'})

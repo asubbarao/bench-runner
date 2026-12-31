@@ -86,7 +86,7 @@ FROM measured GROUP BY ALL;
 
 -- Each server beside its baseline. The ratio, its 95% range and the verdict are `comparison`'s; `course` is the ratio of every repeat, in order.
 CREATE OR REPLACE VIEW speeds_against_baseline AS
-SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.verdict, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
+SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.verdict, c.not_valid_because, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
 FROM server_speeds s JOIN comparison c USING (run_id, backend, test, connections, server)
 LEFT JOIN (SELECT run_id, backend, test, connections, server, array_agg(round(ratio, 2) ORDER BY repeat_no) AS course FROM pairs WHERE ratio IS NOT NULL GROUP BY ALL) USING (run_id, backend, test, connections, server)
 WHERE NOT ends_with(server, ' threads') AND c.verdict <> 'no baseline';     -- a tuning run has no baseline beside each server
@@ -126,7 +126,7 @@ FROM facts;
 CREATE OR REPLACE VIEW dashboard_data AS
 WITH tests_of_run AS (
     SELECT run_id, backend, test, connections, fixed_rate, rate, missed_by,
-           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, verdict: verdict, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
+           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, verdict: verdict, why: not_valid_because, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
                       p999: p999_ms, max: max_ms, cpu: cpu_us, memory: memory_mb, growth: memory_growth_mb, failed: failed, requests: requests, spread: spread, repeats: repeats, course: CASE WHEN role IN ('subject', 'candidate') THEN course END, command: load_command} ORDER BY server) AS servers,
            max(ratio) FILTER (WHERE role IN ('subject', 'candidate')) AS subject_ratio, any_value(area) AS area
     FROM speeds_against_baseline JOIN shown_servers USING (server) LEFT JOIN (SELECT DISTINCT test, area FROM tests) USING (test) GROUP BY ALL

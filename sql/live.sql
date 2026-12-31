@@ -39,10 +39,10 @@ WITH latest AS (
 ), charts AS (
     SELECT array_agg(c ORDER BY place) AS charts FROM live_charts c
 ), so_far AS (                                  -- the median over the repeats that are in
-    SELECT backend, test, connections, server, median(ratio) AS ratio FROM pairs SEMI JOIN latest USING (run_id) WHERE server <> against GROUP BY ALL
+    SELECT backend, test, connections, server, median(ratio) AS ratio, bool_or(against_answer IS NOT NULL AND comparable_answer IS DISTINCT FROM against_answer) AS differs FROM pairs SEMI JOIN latest USING (run_id) WHERE server <> against GROUP BY ALL
 ), finished AS (
     SELECT array_agg({test: test, backend: b.title, connections: connections, server: s.title, color: concat('var(--', s.role, ')'), so_far: coalesce(format('{:.2f}×', f.ratio), ''), repeat_no: repeat_no, rps: format('{:,.0f}', rps), p50: format('{:.2f}', p50_ms), p99: format('{:.2f}', p99_ms),
-                      cpu: format('{:,.0f}', cpu_us_per_request), result: CASE WHEN all_correct THEN 'all correct' ELSE 'errors' END, css: CASE WHEN all_correct THEN 'quiet' ELSE 'error' END} ORDER BY finished_at DESC)[:12] AS calls,
+                      cpu: format('{:,.0f}', cpu_us_per_request), result: CASE WHEN NOT all_correct THEN 'errors' WHEN f.differs THEN 'different' WHEN NOT ran_alone THEN 'not alone' ELSE 'all correct' END, css: CASE WHEN all_correct AND ran_alone AND f.differs IS DISTINCT FROM true THEN 'quiet' ELSE 'error' END} ORDER BY finished_at DESC)[:12] AS calls,
            count(m) AS calls_done
     FROM measurements m SEMI JOIN latest USING (run_id) LEFT JOIN so_far f USING (backend, test, connections, server) JOIN shown_servers s USING (server) JOIN shown_backends b USING (backend)
 ), running AS (                                 -- started and not finished; an old one was cut off

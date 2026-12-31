@@ -28,7 +28,7 @@ ratio per repeat. The table `comparison` has a row per test and server:
 | `faster`, `slower` | The whole range is above 1, or below 1 |
 | `too close to call` | The range includes 1 |
 | `too few repeats` | Fewer than 6 repeats |
-| `not valid` | More than 1 in 20 repeats had a wrong status or a failed request, or the answers differ |
+| `not valid` | The answers differ, or in more than 1 in 20 repeats a request failed or the other servers used more than 0.1 CPU cores. `not_valid_because` says which |
 | `same answer` | A test of kind `answer` that matches |
 | `no baseline` | The server it is compared with did not run |
 
@@ -41,7 +41,7 @@ the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
 Every call is saved as it finishes. Start again with the same `--run-id` and only the missing calls are made. `--batch 5` stops after five more repeats, so a long run can be done in
 parts.
 
-Everything is in `$RESULTS_DIR` (`--results`), by default `/tmp/bench-runner/<setup>`: a database, `runs.duckdb`, and a copy of each run as
+Everything is in `$RESULTS_DIR` (`--results`), by default `results/` in the setup folder, which git ignores: a database, `runs.duckdb`, and a copy of each run as
 Parquet in `<table>/run_id=<name>/`. Only one process can open the database, so other tools should read the Parquet, or ask here:
 
 ```bash
@@ -74,8 +74,13 @@ Open http://127.0.0.1:8200/live during a run, or `/` for the results so far. `PA
 | `flame` | Also samples the server under load with `perf` and draws a flame graph. It slows the server |
 | `off` | Nothing |
 
-Watching from outside cost nothing measurable on small answers and about 2% on Postgres lookups, for both servers alike. The rate shown is wrong
-for tests that reconnect for every request, and latency is wrong for tests with a fixed rate. The final results do not use either.
+Watching from outside cost nothing measurable on small answers and about 2% on Postgres lookups, for both servers alike. The rate shown is too low
+for tests that reconnect for every request, and for servers that close every connection, and latency is wrong for tests with a fixed rate. The final results do not use either.
+
+## Which step of the SQL takes the time
+
+`perf` names functions, not parts of your SQL. [FLAME.md](FLAME.md) turns DuckDB's own profiles into a flame graph by the steps of a query, compares two versions,
+and draws the stacks of any profiler. It is one SQL file that works in every project.
 
 ## Start runs over HTTP
 
@@ -83,7 +88,7 @@ for tests that reconnect for every request, and latency is wrong for tests with 
 
 ```bash
 curl -X POST http://127.0.0.1:8200/runs -H 'Content-Type: application/json' \
-  -d '{"run_id": "monday", "tests": ["square"], "repeats": 10, "labels": {"threads": "abc123"}}'
+  -d '{"run_id": "monday", "tests": ["primes"], "repeats": 10, "labels": {"cache": "abc123"}}'
 curl http://127.0.0.1:8200/runs/monday
 ```
 
@@ -93,7 +98,7 @@ curl http://127.0.0.1:8200/runs/monday
 | `GET /runs`, `GET /runs/:id` | What `run` prints. `status` is `partial` until the run ends |
 | `GET /runs/:id/comparison` | The rows of `comparison` |
 
-Tests and servers are picked by name, never by SQL. It listens on 127.0.0.1 and has no login.
+Tests and servers are picked by name, never by SQL. The job ends with an error if the setup has no such name. It listens on 127.0.0.1 and has no login.
 
 ## See where the time goes
 
