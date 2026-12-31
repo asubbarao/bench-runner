@@ -10,7 +10,7 @@ WITH saved AS (
         {place: 2, statement: concat('DROP ', CASE WHEN name IN ('measurements', 'run_summary') THEN 'VIEW ' ELSE 'TABLE ' END, name)},
         {place: 3, statement: concat('CREATE VIEW ', name, ' AS FROM ', name, '_layout UNION ALL BY NAME FROM read_parquet(concat(getenv(''RESULTS_DIR''), ''/', name, '/*/*.parquet''), hive_partitioning := true, union_by_name := true)')}
     ], recursive := true)
-    FROM saved WHERE name IN ('runs', 'server_log', 'calls', 'measurements', 'profiles', 'run_summary')
+    FROM saved WHERE name IN ('runs', 'server_log', 'calls', 'measurements', 'profiles', 'run_summary', 'traced_requests')
 ), swapped AS MATERIALIZED (                    -- layouts first, because run_summary and measurements read the tables that go
     SELECT array_agg({statement: statement, receipt: quackapi_selfdispatch(statement)}) AS receipts FROM (FROM swaps ORDER BY place, statement)
 )

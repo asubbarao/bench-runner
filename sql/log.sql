@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS server_log (     -- one row per server and run: the e
     PRIMARY KEY (run_id, backend, server));
 ALTER TABLE server_log ADD COLUMN IF NOT EXISTS label VARCHAR;      -- which build this is, in words
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS setup_commit VARCHAR;     -- the commit of the setup folder; rig_commit is the runner's own
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS until_clear BOOLEAN;      -- made with --until-clear: a test stops once it is settled, so tests have different numbers of repeats
 CREATE TABLE IF NOT EXISTS call_starts (    -- one row per call, written before it starts; without a row in `calls` it is running or was cut off
     run_id VARCHAR, backend VARCHAR, test VARCHAR, connections INTEGER, server VARCHAR, repeat_no INTEGER, started_at TIMESTAMPTZ, port INTEGER, seconds INTEGER,
     PRIMARY KEY (run_id, backend, test, connections, server, repeat_no));
@@ -82,7 +83,8 @@ LEFT JOIN measurements f ON f.run_id = s.run_id AND f.backend = s.backend AND f.
 
 -- Each server beside the one it is compared with. `ratio` is the median ratio of the pairs, and `ratio_low` to `ratio_high` its
 -- 95% range, read off the sorted ratios (a sign test), so it assumes nothing about how they are spread. The verdict is 'faster' or 'slower'
--- only when that range leaves out 1. It is 'no baseline' when the run left out the server to compare with. A failed repeat is left out and counted; more than 1 in 20 makes the result not valid.
+-- only when that range leaves out 1. `precision` is half the range as a part of the ratio (0.03: give or take 3%), and `difference_under` the largest lead of either
+-- side that the range leaves open: with 'too close to call' and 0.04, neither is more than 4% ahead. It is 'no baseline' when the run left out the server to compare with. A failed repeat is left out and counted; more than 1 in 20 makes the result not valid.
 CREATE OR REPLACE VIEW comparison AS
 WITH per_server AS (
     SELECT run_id, backend, test, connections, server, against, judged_on, len(array_agg(repeat_no)) AS repeats, count(ratio) AS pairs,
@@ -99,6 +101,7 @@ WITH per_server AS (
 )
 SELECT run_id, backend, test, connections, server, round(rps) AS requests_per_s, round(against_rps) AS against_requests_per_s, round(ratio, 2) AS ratio,
        round(ratios[low_rank], 2) AS ratio_low, round(ratios[-low_rank], 2) AS ratio_high,
+       round((ratios[-low_rank] - ratios[low_rank]) / 2 / ratio, 3) AS precision, round(greatest(ratios[-low_rank], 1 / ratios[low_rank]) - 1, 3) AS difference_under,
        CASE WHEN len(list_filter(against_answers, lambda a: a IS NOT NULL)) = 0 THEN 'no baseline'
             WHEN answers IS DISTINCT FROM against_answers OR greatest(failed_repeats, against_failed_repeats) > repeats / 20 THEN 'not valid'
             WHEN server = against THEN 'baseline'
@@ -114,6 +117,12 @@ SELECT run_id, backend, test, connections, server, round(rps) AS requests_per_s,
        round(server_cores, 2) AS server_cores_used, round(load_busy, 2) AS load_generator_busy, round(stolen_cpu_s, 2) AS stolen_cpu_s,
        all_correct, answers = against_answers AS same_answer, ran_alone
 FROM per_server ORDER BY run_id, backend, test, connections, server;
+
+-- The tests that `--until-clear` repeats no further: at least 20 repeats, and for every server compared either a clear lead (the whole range at least 10% from 1) or
+-- a range of 3% either way. Stopping as soon as a verdict turns 'faster' would double the wrong ones; these two rules do not (docs/TECHNIQUES.md).
+CREATE OR REPLACE VIEW settled_tests AS
+SELECT run_id, backend, test, connections, min(repeats) AS repeats FROM comparison WHERE verdict NOT IN ('baseline', 'same answer')
+GROUP BY ALL HAVING bool_and(coalesce(repeats - failed_repeats >= 20 AND verdict <> 'not valid' AND (ratio_low > 1.1 OR ratio_high < 0.9 OR precision <= 0.03), false));
 
 -- Everything that went wrong, in the latest attempt at each run.
 CREATE OR REPLACE VIEW problems AS

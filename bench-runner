@@ -6,6 +6,7 @@ Usage: bench-runner COMMAND SETUP [options]
   install   download duckdb, oha and the DuckDB extensions, and say what works. It needs no SETUP
   run       run the tests and print the comparison. The last line is JSON; exit code 0: valid, 2: finished with problems or not complete, 1: could not run
   profile   run the tests once with a profiler attached, to see where the time goes
+  trace     record every request of one load per test and server, and draw them as a heat map: trace.html
   serve     keep running: pages at / and /live, and POST /runs starts a run
   page      save the results page of a run (--run-id, otherwise the newest) as dashboard.html, from the Parquet copies
   sql       run a query on the results: bench-runner sql SETUP "FROM comparison"
@@ -18,6 +19,7 @@ SETUP is a folder with a setup.sql (docs/SETUP.md) and maybe an env.
   --servers WHERE    which servers, as SQL on the columns of `servers`. Default: kind = 'compare'
   --repeats N        how often each test runs (10)          --seconds N   length of one measurement (5)
   --warmup TIME      load before each measurement (2s)      --batch N     stop after N more repeats; the same --run-id goes on
+  --until-clear      stop repeating a test once its result is clear: looks every 10 repeats from 20 on, with new server starts in between. --repeats is then the most (100)
   --answers          no load: ask every test's sample once and compare the answers. Picks all tests unless --tests is given
   --run-id NAME      name of the run. The same name again resumes it
   --label SERVER=TEXT  say which build a server is, such as a commit. May be repeated
@@ -26,7 +28,7 @@ U
 }
 fail() { echo "bench-runner: $*" >&2; exit 1; }
 export RUNNER_HOME; RUNNER_HOME=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
-case "$1" in install) ;; run | profile | serve | page | sql | plan | stop) command=$1 ;; '' | -h | --help | help) usage; exit 0 ;; *) usage >&2; exit 1 ;; esac
+case "$1" in install) ;; run | profile | trace | serve | page | sql | plan | stop) command=$1 ;; '' | -h | --help | help) usage; exit 0 ;; *) usage >&2; exit 1 ;; esac
 tools=$RUNNER_HOME/tools
 [ -x "$tools/duckdb" ] && : "${RUNNER_BIN:=$tools/duckdb}"
 [ -x "$tools/oha" ] && : "${OHA_BIN:=$tools/oha}"
@@ -41,6 +43,7 @@ while [ $# -gt 0 ]; do
     esac
     case "$1" in
         --answers) given[ANSWERS_ONLY]=yes; [ "$tests" = "kind = 'speed'" ] && tests=true; shift; continue ;;
+        --until-clear) given[UNTIL_CLEAR]=yes; shift; continue ;;
         --tests) tests=$2 ;; --servers) servers=$2 ;; --repeats) given[REPEATS]=$2 ;; --seconds) given[LOAD_SECONDS]=$2 ;; --warmup) given[WARMUP]=$2 ;; --batch) given[BATCH]=$2 ;;
         --run-id) given[RUN_ID]=$2 ;; --label) case "$2" in *=*) labels+="$2"$'\n' ;; *) fail "--label wants SERVER=TEXT" ;; esac ;;
         --results) given[RESULTS_DIR]=$(realpath -m "$2") ;; --live) given[LIVE]=$2 ;;
@@ -58,7 +61,8 @@ case "$RESULTS_DIR" in *[!A-Za-z0-9/._-]*) fail "results can't go to '$RESULTS_D
 mkdir -p "$RESULTS_DIR" || exit 1
 [ "$RESULTS_DIR" != "$PWD/results" ] || [ -e results/.gitignore ] || echo '*' > results/.gitignore
 [ "$command" != sql ] || [ -n "$query" ] || fail 'sql needs a query, such as "FROM comparison"'
-case "$command" in run | profile) export RUN_ID=${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}
+[ -n "$UNTIL_CLEAR" ] && export REPEATS=${REPEATS:-100} BATCH=${BATCH:-10}
+case "$command" in run | profile | trace) export RUN_ID=${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}
     case "$RUN_ID" in *[!A-Za-z0-9._-]*) fail "--run-id may have letters, digits, dots, dashes and underscores" ;; esac ;; esac
 # Cores: one for the runner, one for the load, the rest for the servers.
 cores=$(nproc)
@@ -78,7 +82,7 @@ fi
 sql=$RUNNER_HOME/sql
 # An extension is a file named by LOAD_<NAME>, a file in EXTENSIONS_DIR, or one that this duckdb has installed.
 load() { local given="LOAD_$1" file="$EXTENSIONS_DIR/$2.duckdb_extension"; if [ -n "${!given}" ]; then echo "LOAD ${!given}"; elif [ -n "$EXTENSIONS_DIR" ] && [ -f "$file" ]; then echo "LOAD '$file'"; else echo "LOAD $2"; fi; }
-model=(-f "$sql/runner.sql" -f "$sql/defaults.sql" -f setup.sql -f "$sql/plan.sql" -f "$sql/log.sql" -f "$sql/metrics.sql" -f "$sql/compare.sql" -f "$sql/profile_log.sql")
+model=(-f "$sql/runner.sql" -f "$sql/defaults.sql" -f setup.sql -f "$sql/plan.sql" -f "$sql/log.sql" -f "$sql/changes.sql" -f "$sql/ladder.sql" -f "$sql/trace_log.sql" -f "$sql/metrics.sql" -f "$sql/compare.sql" -f "$sql/profile_log.sql")
 picks=(-c "CREATE OR REPLACE VIEW picked_tests AS FROM tests WHERE ($tests)" -c "CREATE OR REPLACE VIEW picked_servers AS FROM servers WHERE ($servers)")
 runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$database" "$@"; }
 has() { "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" > /dev/null 2>&1; }
@@ -119,12 +123,17 @@ if [ "$command" = profile ] || [ "$LIVE" = flame ]; then
 fi
 
 case "$command" in
-run | profile)
+run | profile | trace)
     steps=(-f "$sql/plan_size.sql" -f "$sql/run.sql" -c ".output" -f "$sql/report.sql"); [ "$command" = profile ] && steps=(-c ".output" -f "$sql/profile.sql")
+    [ "$command" = trace ] && steps=(-c ".output" -f "$sql/trace.sql")
+    if [ "$command" = run ] && [ -n "$UNTIL_CLEAR" ]; then           # a round is one pass of run.sql: it starts the servers again and makes the calls of $BATCH repeats
+        steps=(); for ((done = 0; done < REPEATS; done += BATCH)); do steps+=(-f "$sql/plan_size.sql" -f "$sql/run.sql"); done
+        steps+=(-f "$sql/plan_size.sql" -c ".output" -f "$sql/report.sql")
+    fi
     [ ${#live[@]} -gt 0 ] && echo "bench-runner: run $RUN_ID, live at http://127.0.0.1:$PAGE_PORT/live" >&2
     runner "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" "${live[@]}" "${steps[@]}" | tee "$RESULTS_DIR/report.txt"
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
-    [ "$command" = profile ] && exit 0
+    [ "$command" != run ] && exit 0
     case "$(tail -n 1 "$RESULTS_DIR/report.txt" | jq -r .valid 2> /dev/null)" in true) exit 0 ;; false) exit 2 ;; *) exit 1 ;; esac ;;
 serve)
     [ ${#live[@]} -gt 0 ] || fail "serve needs the live page"

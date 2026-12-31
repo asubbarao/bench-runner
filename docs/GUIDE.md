@@ -20,6 +20,8 @@ ratio per repeat. The table `comparison` has a row per test and server:
 | `requests_per_s`, `against_requests_per_s` | Median of this server, and of the one it is compared with |
 | `ratio` | Median of the ratios. **Above 1, this server did better**: 1.20 is 20% more requests per second |
 | `ratio_low`, `ratio_high` | The 95% range of that median, from a sign test, so it does not assume a bell curve |
+| `precision` | Half the range as a part of the ratio: 0.03 is give or take 3% |
+| `difference_under` | The largest lead that the range leaves open. `too close to call` with 0.04 means that neither is more than 4% ahead |
 | `judged_on` | Requests per second, or 99th percentile latency for tests with a fixed rate. If a server answers less than 95% of that rate, the test is judged on requests per second. Above 1 is always better |
 | `verdict` | See below |
 
@@ -36,10 +38,16 @@ The range covers noise on one machine during one run. It says nothing about othe
 compared through their ratios. To compare two builds, run both in the same run. `load_generator_busy` near 1 means that the load generator was
 the limit, not the server. `stolen_cpu_s` is CPU time the host took away.
 
+Under the table, `run` prints notes. If one says that the machine changed speed, or that ratios moved during the run, look at `machine_changes` and
+`ratio_changes` before you quote a result: the run may hold two different answers. It takes about 20 repeats to see that.
+
 ## The results
 
 Every call is saved as it finishes. Start again with the same `--run-id` and only the missing calls are made. `--batch 5` stops after five more repeats, so a long run can be done in
 parts.
+
+`--until-clear` repeats each test only until its result is clear, up to `--repeats` (100). On old runs that needed a third to 40% of the calls. Small real differences are
+more often `too close to call`, so give published numbers a fixed number of repeats. [TECHNIQUES.md](TECHNIQUES.md) has the rule and its error rate.
 
 Everything is in `$RESULTS_DIR` (`--results`), by default `results/` in the setup folder, which git ignores: a database, `runs.duckdb`, and a copy of each run as
 Parquet in `<table>/run_id=<name>/`. Only one process can open the database, so other tools should read the Parquet, or ask here:
@@ -57,6 +65,9 @@ Parquet in `<table>/run_id=<name>/`. Only one process can open the database, so 
 | `measurements` | Call, as numbers: rate, latency, CPU per request, memory, statuses, errors |
 | `pairs`, `comparison` | Repeat, and test: the ratios and the verdict |
 | `metrics` | Number, in [the shape other tools share](METRICS.md). `compare_metrics` gives a verdict on each: speed, latency, CPU and memory |
+| `machine_changes`, `ratio_changes` | Moment at which the machine, or one ratio, moved to another level |
+| `ladder_steps`, `capacity()` | Rate and server, and server: tests with `rates`. `FROM capacity(limit_ms := 10)` also asks for a 99th percentile of at most 10 ms |
+| `traced_requests`, `traces`, `trace_pauses` | Request, load and pause, from `trace` |
 | `problems` | Anything that went wrong |
 | `call_starts`, `dispatches` | In the database only: calls that began, and every statement the runner sent |
 
@@ -99,6 +110,17 @@ curl http://127.0.0.1:8200/runs/monday
 | `GET /runs/:id/comparison` | The rows of `comparison` |
 
 Tests and servers are picked by name, never by SQL. The job ends with an error if the setup has no such name. It listens on 127.0.0.1 and has no login.
+
+## See every request
+
+```bash
+./bench-runner trace my-setup --tests "test = 'json'" --seconds 10      # writes trace.html
+```
+
+`trace` makes one load per test and server from a cold start, and keeps every request. The page is a heat map of latency over time, which shows warm-up, drift and pauses that no percentile does.
+One load is a picture, not a comparison, so it never changes `comparison`. The newest one is also on the results page.
+
+![Every request to two servers over ten seconds. The second one has a gap at second five, with a red mark under it.](images/requests.png)
 
 ## See where the time goes
 

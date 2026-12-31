@@ -86,7 +86,7 @@ FROM measured GROUP BY ALL;
 
 -- Each server beside its baseline. The ratio, its 95% range and the verdict are `comparison`'s; `course` is the ratio of every repeat, in order.
 CREATE OR REPLACE VIEW speeds_against_baseline AS
-SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.verdict, c.not_valid_because, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
+SELECT s.*, course, c.ratio, c.ratio_low, c.ratio_high, c.difference_under, c.verdict, c.not_valid_because, c.pairs_won, c.repeats AS repeats_done, c.failed_repeats
 FROM server_speeds s JOIN comparison c USING (run_id, backend, test, connections, server)
 LEFT JOIN (SELECT run_id, backend, test, connections, server, array_agg(round(ratio, 2) ORDER BY repeat_no) AS course FROM pairs WHERE ratio IS NOT NULL GROUP BY ALL) USING (run_id, backend, test, connections, server)
 WHERE NOT ends_with(server, ' threads') AND c.verdict <> 'no baseline';     -- a tuning run has no baseline beside each server
@@ -109,27 +109,32 @@ QUALIFY r.started_at = max(r.started_at) OVER ();
 
 -- How far a run is, and why it is only preliminary. A problem that touches 1 measurement in 20 or fewer is not a reason.
 CREATE OR REPLACE VIEW run_doubts AS
-WITH facts AS (
-    SELECT r.run_id, r.settings.repeats AS planned, max(m.repeat_no) AS done, nullif(regexp_extract(r.machine, 'CPU\(s\):\s+(\d+)', 1), '')::INTEGER AS cores,
+WITH unequal AS (                               -- runs made with --until-clear are complete when every test is settled or has all its repeats
+    SELECT r.run_id, bool_and(s.repeats IS NOT NULL OR c.repeats >= r.settings.repeats) AS enough
+    FROM runs r JOIN comparison c USING (run_id) LEFT JOIN settled_tests s USING (run_id, backend, test, connections) WHERE r.until_clear AND c.judged_on IS NOT NULL GROUP BY ALL
+), facts AS (
+    SELECT r.run_id, r.settings.repeats AS planned, CASE WHEN any_value(u.run_id) IS NOT NULL AND bool_and(u.enough) THEN any_value(r.settings.repeats) ELSE max(m.repeat_no) END AS done, nullif(regexp_extract(r.machine, 'CPU\(s\):\s+(\d+)', 1), '')::INTEGER AS cores,
            round(100 * avg((m.stolen_cpu_s > 0.1)::INTEGER)) AS robbed, round(100 * avg((m.load_generator_busy > 0.95)::INTEGER)) AS load_bound
-    FROM runs r JOIN measurements m USING (run_id) GROUP BY ALL
+    FROM runs r JOIN measurements m USING (run_id) LEFT JOIN unequal u USING (run_id) GROUP BY ALL
 )
-SELECT run_id, planned, done, list_filter([
-    CASE WHEN planned < 6 THEN concat('each test ran ', planned, ' times, which is too few to judge') END,
+SELECT run_id, planned, done, {machine_changes: machine_changes, ratios_moved: ratios_moved, ratios: ratios} AS steadiness, list_filter([
+    CASE WHEN planned < 6 THEN concat('each test ran ', CASE planned WHEN 1 THEN 'once' ELSE concat(planned, ' times') END, ', which is too few to judge') END,
     CASE WHEN cores <= 4 THEN concat('the servers and the load shared one ', cores, '-core machine') END,
     CASE WHEN robbed > 5 THEN concat('the host took CPU time away during ', robbed::INTEGER, '% of the measurements') END,
-    CASE WHEN load_bound > 5 THEN concat('the load generator was at its limit in ', load_bound::INTEGER, '% of the measurements') END
+    CASE WHEN load_bound > 5 THEN concat('the load generator was at its limit in ', load_bound::INTEGER, '% of the measurements') END,
+    CASE WHEN len(machine_changes) > 0 THEN concat('the machine changed speed after repeat ', array_to_string(list_transform(machine_changes, lambda c: concat(c.after_repeat, ' (', round(100 * abs(c.ratio - 1))::INTEGER, '% ', CASE WHEN c.ratio < 1 THEN 'slower)' ELSE 'faster)' END)), ', then ')) END,
+    CASE WHEN ratios_moved > ratios / 20 THEN concat('the comparison itself moved during the run in ', ratios_moved, ' of ', ratios, ' tests, so look at them before and after') END
 ], lambda reason: reason IS NOT NULL) AS doubts
-FROM facts;
+FROM facts LEFT JOIN steadiness USING (run_id);
 
 -- Everything one page shows, as one JSON document per run.
 CREATE OR REPLACE VIEW dashboard_data AS
 WITH tests_of_run AS (
     SELECT run_id, backend, test, connections, fixed_rate, rate, missed_by,
-           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, verdict: verdict, why: not_valid_because, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
+           array_agg({server: server, ratio: ratio, low: ratio_low, high: ratio_high, under: difference_under, verdict: verdict, why: not_valid_because, won: pairs_won, done: repeats_done, failed_repeats: failed_repeats, rps: rps, p50: p50_ms, p90: p90_ms, p99: p99_ms,
                       p999: p999_ms, max: max_ms, cpu: cpu_us, memory: memory_mb, growth: memory_growth_mb, failed: failed, requests: requests, spread: spread, repeats: repeats, course: CASE WHEN role IN ('subject', 'candidate') THEN course END, command: load_command} ORDER BY server) AS servers,
-           max(ratio) FILTER (WHERE role IN ('subject', 'candidate')) AS subject_ratio, any_value(area) AS area
-    FROM speeds_against_baseline JOIN shown_servers USING (server) LEFT JOIN (SELECT DISTINCT test, area FROM tests) USING (test) GROUP BY ALL
+           max(ratio) FILTER (WHERE role IN ('subject', 'candidate')) AS subject_ratio, coalesce(any_value(area), 'tests') AS area      -- an old test that the setup no longer has
+    FROM (FROM speeds_against_baseline WHERE NOT (rate IS NOT NULL AND ends_with(test, concat(' at ', rate, '/s')))) JOIN shown_servers USING (server) LEFT JOIN (SELECT DISTINCT test, area FROM tests) USING (test) GROUP BY ALL
 ), speed_tests AS (
     SELECT run_id, array_agg(t ORDER BY backend, fixed_rate, subject_ratio DESC, test, connections) AS tests FROM tests_of_run t GROUP BY ALL
 ), answer_tests AS (
@@ -185,13 +190,21 @@ WITH tests_of_run AS (
     SELECT array_agg(b ORDER BY place) AS backends FROM shown_backends b
 ), area_list AS (                               -- in the order of the setup's tests
     SELECT array_agg(area ORDER BY place) AS areas FROM (SELECT area, min(place) AS place FROM (SELECT area, row_number() OVER () AS place FROM tests) GROUP BY ALL)
+), speeds_of_run AS (                          -- how fast the machine was in every repeat
+    SELECT series AS run_id, array_agg({n: place, v: round(value, 3)} ORDER BY place) AS speeds FROM machine_speed GROUP BY ALL
+), ladders_of_run AS (
+    SELECT run_id, array_agg({backend: backend, test: ladder, connections: connections, server: server, rate: rate, answered: answered_per_s, kept_up: kept_up, p50: p50_ms, p99: p99_ms, repeats: repeats, requests: requests, failed: failed} ORDER BY backend, ladder, connections, server, rate) AS ladders
+    FROM ladder_steps GROUP BY ALL
+), trace_list AS (
+    SELECT array_agg(t ORDER BY backend, test, connections, server) AS traces FROM newest_traces t
 ), other_runs AS (
     SELECT array_agg({run: run_id, started: strftime(started_at, '%-d %b %Y, %H:%M')} ORDER BY started_at DESC) AS runs FROM runs SEMI JOIN speed_tests USING (run_id)
 )
 SELECT r.run_id, r.started_at, to_json({project: n, roles: w.roles, backends: b.backends, areas: e.areas, run: r.run_id, started: strftime(timezone('UTC', r.started_at), '%-d %b %Y, %H:%M UTC'), settings: r.settings, machine: r.machine, versions: r.versions,
-       rig: r.rig_commit, planned: d.planned, done: d.done, doubts: d.doubts, servers: s.servers, tests: t.tests, answers: a.answers, problems: p.problems, milestones: h.milestones, journeys: j.journeys, changes: c.changes, flames: x.flames, groups: g.groups, profile: f.profile, tuning: u.tuning, runs: o.runs}) AS data
-FROM runs r JOIN speed_tests t USING (run_id) JOIN run_doubts d USING (run_id) JOIN servers_of_run s USING (run_id)
+       rig: r.rig_commit, steadiness: d.steadiness, machine_speed: v.speeds, ladders: l.ladders, traces: y.traces, until_clear: r.until_clear, planned: d.planned, done: d.done, doubts: d.doubts, servers: s.servers, tests: t.tests, answers: a.answers, problems: p.problems, milestones: h.milestones, journeys: j.journeys, changes: c.changes, flames: x.flames, groups: g.groups, profile: f.profile, tuning: u.tuning, runs: o.runs}) AS data
+FROM (FROM runs SEMI JOIN speeds_against_baseline USING (run_id)) r LEFT JOIN speed_tests t USING (run_id) JOIN run_doubts d USING (run_id) JOIN servers_of_run s USING (run_id)
 LEFT JOIN answer_tests a USING (run_id) LEFT JOIN problems_of_run p USING (run_id)
+LEFT JOIN speeds_of_run v USING (run_id) LEFT JOIN ladders_of_run l USING (run_id) CROSS JOIN trace_list y
 CROSS JOIN milestone_list h CROSS JOIN journey_list j CROSS JOIN change_list c CROSS JOIN flame_list x CROSS JOIN parts g CROSS JOIN profiled f CROSS JOIN tuned u CROSS JOIN other_runs o
 CROSS JOIN page_names n CROSS JOIN server_list w CROSS JOIN backend_list b CROSS JOIN area_list e;
 

@@ -1,4 +1,5 @@
 -- Before run.sql: how many calls this run will have when it is done, those of an earlier start included. It fails when nothing is picked, or a caller names what the setup does not have.
+-- With --until-clear it shrinks as tests settle, so it is counted again before every round and after the last.
 INSERT OR REPLACE INTO run_plans
 WITH known AS (
     SELECT 'test' AS what, test AS name FROM tests UNION SELECT 'server' AS what, server AS name FROM servers
@@ -11,6 +12,7 @@ WITH known AS (
 ), planned AS (
     SELECT run_id, backend, test, connections, server, repeat_no FROM calls SEMI JOIN settings USING (run_id)
     UNION SELECT run_id, backend, test, connections, server, repeat_no FROM planned_calls SEMI JOIN picked_tests USING (test, connections) SEMI JOIN picked_servers USING (backend, server)
+    ANTI JOIN (SELECT s.* FROM settled_tests s JOIN settings USING (run_id) WHERE until_clear) USING (run_id, backend, test, connections)
 ), counted AS (
     SELECT count(repeat_no) AS calls FROM planned
 )

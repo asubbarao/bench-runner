@@ -13,6 +13,7 @@ SELECT coalesce(run_id, nullif(getenv('RUN_ID'), ''), strftime(get_current_times
        coalesce(seconds, nullif(getenv('LOAD_SECONDS'), '')::INTEGER, 5) AS seconds,
        coalesce(warmup, nullif(getenv('WARMUP'), ''), '2s') AS warmup,
        coalesce(nullif(getenv('BATCH'), ''), '1000000')::INTEGER AS batch,      -- how many repeats to do before stopping; the next start does the next ones
+       coalesce(getenv('UNTIL_CLEAR'), '') <> '' AS until_clear,         -- no more repeats for a test that is settled (settled_tests in log.sql)
        getenv('OHA_BIN') AS oha_bin, getenv('RUNNER_HOME') AS runner_home
 FROM said;
 
@@ -52,15 +53,17 @@ SELECT server, any_value(role) AS role, any_value(title) AS title FROM servers W
 CREATE OR REPLACE VIEW tests AS
 WITH declared AS (
     SELECT NULL::VARCHAR AS test, NULL::VARCHAR AS area, NULL::VARCHAR AS kind, NULL::VARCHAR AS method, NULL::VARCHAR AS target, NULL::VARCHAR AS sample, NULL::VARCHAR[] AS headers,
-           NULL::VARCHAR AS body, NULL::VARCHAR AS body_file, NULL::BOOLEAN AS form, NULL::VARCHAR AS expected, NULL::INTEGER AS rate, NULL::INTEGER[] AS connections, NULL::BOOLEAN AS reconnect,
+           NULL::VARCHAR AS body, NULL::VARCHAR AS body_file, NULL::BOOLEAN AS form, NULL::VARCHAR AS expected, NULL::INTEGER AS rate, NULL::INTEGER[] AS rates, NULL::INTEGER[] AS connections, NULL::BOOLEAN AS reconnect,
            NULL::VARCHAR AS before_load, NULL::VARCHAR AS beside, NULL::INTEGER AS beside_clients,
            NULL::STRUCT("method" VARCHAR, target VARCHAR, connections INTEGER, body VARCHAR, rate INTEGER) AS during,
            NULL::INTEGER AS load_seconds, NULL::VARCHAR[] AS backends WHERE false
     UNION ALL BY NAME FROM project_tests
 ), wanted AS (                                  -- with --answers every test becomes an 'answer' test: its sample is asked and compared, and there is no load
-    FROM declared WHERE coalesce(getenv('ANSWERS_ONLY'), '') = ''
+    SELECT * EXCLUDE (rates) REPLACE (concat(test, CASE WHEN rates IS NOT NULL THEN concat(' at ', step_rate, '/s') END) AS test, coalesce(step_rate, rate) AS rate,
+                                      CASE WHEN rates IS NOT NULL THEN coalesce(kind, 'ladder') ELSE kind END AS kind)
+    FROM declared CROSS JOIN UNNEST(coalesce(rates, [NULL])) AS u(step_rate) WHERE coalesce(getenv('ANSWERS_ONLY'), '') = ''        -- one test for each rate of a ladder
     UNION ALL BY NAME
-    SELECT * REPLACE ('answer' AS kind, [1] AS connections, NULL AS rate, NULL AS "during", NULL AS beside, NULL AS load_seconds) FROM declared WHERE getenv('ANSWERS_ONLY') <> ''
+    SELECT * EXCLUDE (rates) REPLACE ('answer' AS kind, [1] AS connections, NULL AS rate, NULL AS "during", NULL AS beside, NULL AS load_seconds) FROM declared WHERE getenv('ANSWERS_ONLY') <> ''
 )
 SELECT * REPLACE (coalesce(area, 'tests') AS area, coalesce(kind, 'speed') AS kind, coalesce(sample, target) AS sample, coalesce(headers, []) AS headers, coalesce(form, false) AS form, coalesce(expected, '200') AS expected,
                   UNNEST(coalesce(connections, CASE kind WHEN 'answer' THEN [1] ELSE [32] END)) AS connections, coalesce(reconnect, false) AS reconnect,
@@ -88,7 +91,7 @@ WITH requests AS (
            results_dir || '/' || CASE WHEN NOT form THEN body_file END AS raw_body
     FROM servers v CROSS JOIN settings s
     JOIN tests t ON t.backends IS NULL OR list_contains(t.backends, v.backend)
-    CROSS JOIN UNNEST(range(1, CASE t.kind WHEN 'speed' THEN repeats WHEN 'stress' THEN least(repeats, 10) ELSE 1 END + 1)) AS r(repeat_no)
+    CROSS JOIN UNNEST(range(1, CASE t.kind WHEN 'speed' THEN repeats WHEN 'ladder' THEN repeats WHEN 'stress' THEN least(repeats, 10) ELSE 1 END + 1)) AS r(repeat_no)
 )
 SELECT *, CASE kind WHEN 'answer' THEN 'true' ELSE concat_ws(' ', 'taskset -c', load_cpus, oha_bin,
               '--no-tui --output-format json --disable-compression -w -t', CASE kind WHEN 'stress' THEN '5s' ELSE '60s' END, '--worker-threads', len(string_split(load_cpus, ',')), '-c', connections,

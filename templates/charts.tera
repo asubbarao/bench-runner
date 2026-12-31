@@ -59,7 +59,7 @@ const ratioMark = (t, s, { place, grid }) => {
   if (s.ratio == null) return `<span class="track">${grid}</span><span class="result"><em class="${kindOf(s.verdict)}">${escape(s.verdict)}</em></span>`
 const against = t.servers.find(o => isBaseline(o.server)), shown = o => t.fixed_rate ? `${number(o.p99)} ms` : `${number(o.rps)} requests/s`
   const tip = `${testName(t)}, ${clients(t)}\n[${colour(s.server)}] ${nameOf(s.server)}\t${shown(s)}\n` + (against ? `[baseline] ${nameOf(against.server)}\t${shown(against)}\n` : '') +
-    `Ratio\t${times(s.ratio)}, ${s.verdict}\n95% range\t${times(s.low)} to ${times(s.high)}\nAhead in\t${Math.round(100 * s.won)}% of ${plural(s.done, 'repeat')}`
+    `Ratio\t${times(s.ratio)}, ${s.verdict}\n95% range\t${times(s.low)} to ${times(s.high)}\nAhead in\t${Math.round(100 * s.won)}% of ${plural(s.done, 'repeat')}` + (s.verdict === 'too close to call' && s.under ? `\nAny lead\tunder ${number(100 * s.under, 2)}%` : '')
   return `<span class="track ${kindOf(s.verdict)}" data-tip="${escape(tip)}">${grid}<i class="range" style="left:${place(s.low)}%;width:${place(s.high) - place(s.low)}%"></i><i class="dot" style="left:${place(s.ratio)}%"></i></span>` +
     `<span class="result"><b class="number">${times(s.ratio)}</b> <em class="${kindOf(s.verdict)}">${escape(s.verdict)}</em></span>`
 }
@@ -77,7 +77,7 @@ const plot = ({ title, about, labels, unit, log, lines }) => {
     labels.map((label, i) => `<text x="${x(i)}" y="170" text-anchor="middle">${escape(label)}</text>`).join('') +
     lines.map(l => { const at = l.values.map((v, i) => [i, v]).filter(([, v]) => v != null)
       return `<polyline class="${colour(l.server)}" points="${at.map(([i, v]) => `${x(i)},${y(v)}`).join(' ')}"/>` +
-        at.map(([i, v]) => `<circle class="${colour(l.server)}" cx="${x(i)}" cy="${y(v)}" r="4" />`).join('') }).join('') + labels.map((label, i) => `<rect class="reach" x="${x(i) - 148 / Math.max(1, labels.length - 1)}" y="8" width="${296 / Math.max(1, labels.length - 1)}" height="150" data-tip="${escape(`${title}, ${label}\n${lines.filter(l => l.values[i] != null).map(l => `[${colour(l.server)}] ${nameOf(l.server)}\t${number(l.values[i])} ${unit}`).join('\n')}`)}"/>`).join('') + '</svg></figure>'
+        at.map(([i, v]) => `<circle class="${colour(l.server)}${l.hollow?.[i] ? ' hollow' : ''}" cx="${x(i)}" cy="${y(v)}" r="4" />`).join('') }).join('') + labels.map((label, i) => `<rect class="reach" x="${x(i) - 148 / Math.max(1, labels.length - 1)}" y="8" width="${296 / Math.max(1, labels.length - 1)}" height="150" data-tip="${escape(`${title}, ${label}\n${lines.filter(l => l.values[i] != null).map(l => `[${colour(l.server)}] ${nameOf(l.server)}\t${number(l.values[i])} ${unit}${l.notes?.[i] ?? ''}`).join('\n')}`)}"/>`).join('') + '</svg></figure>'
 }
 
 // A test with a fixed request rate that a server could not keep up with is judged on requests per second. Say so, and who it was.
@@ -143,6 +143,7 @@ const answer = build => {
   const count = (list, kind) => list.filter(t => kindOf(t.s.verdict) === kind).length
   const wins = count(results, 'faster'), losses = count(results, 'slower')
   const name = severalSubjects ? escape(nameOf(build)) : us
+  if (!results.length) return `<h1>${capital(name)} and ${them}, ${(data.ladders ?? []).length ? 'as traffic grows' : 'side by side'}</h1>`
   const broken = results.filter(t => t.s.verdict === 'not valid'), why = [...new Set(broken.map(t => t.s.why))].join(', or ')
   const invalid = `${plural(broken.length, 'test')} ${broken.length === 1 ? 'is' : 'are'} not valid: ${escape(why)}`
   const title = !wins && !losses ? (broken.length ? invalid : count(results, 'even few') ? `Too early to say if ${name} is faster than ${them}` : `No test shows a clear difference between ${name} and ${them}`)
@@ -165,7 +166,7 @@ const status = (partial ? `<p class="status"><b>Partial.</b> ${data.done} of ${d
 const header = `<header class="answer"><div class="wide"><p class="small run">Run ${escape(data.run)}, ${escape(data.started)}</p>${buildButtons}${builds.map(b => forBuild(b, answer(b))).join('')}${status}</div></header>`
 
 const chart = list => main.head + list.map(t => testRow(t)).join('')
-const speed = `<section id="tests"><h2>Every test</h2><p>The dot is the median over the repeats and the line is its 95% range. If the line does not reach 1×, the difference is unlikely to be noise. Open a test for latency, errors and every repeat.</p>` +
+const speed = !tests.length ? '' : `<section id="tests"><h2>Every test</h2><p>The dot is the median over the repeats and the line is its 95% range. If the line does not reach 1×, the difference is unlikely to be noise. Open a test for latency, errors and every repeat.</p>` +
   `<div class="controls"><label>Find a test <input id="find-test" type="search" placeholder="${escape(`${testName(tests[0])} ${store(tests[0].backend)}`.trim().toLowerCase())}" autocomplete="off"></label><div class="switch" role="group" aria-label="Result">${[['', 'All'], ['faster', 'Faster'], ['even', 'Too close'], ['slower', 'Slower'], ...(tests.some(t => t.servers.some(s => s.verdict === 'not valid')) ? [['broken', 'Not valid']] : [])].map(([kind, word], i) => `<button type="button" data-verdict-pick="${kind}" aria-pressed="${i === 0}">${word}</button>`).join('')}</div><span id="found" class="small quiet" aria-live="polite"></span></div>` +
   [...new Set(tests.map(t => t.backend))].map(b => { const list = tests.filter(t => t.backend === b && !t.rate); return list.length ? `<div data-store="${escape(b)}"><h3 class="store">${escape(joined(store(b), 'requests per second').replace(/^r/, 'R'))}</h3>${chart(list)}</div>` : '' }).join('') + '</section>'
 const paced = tests.filter(t => t.rate)
@@ -174,6 +175,8 @@ const steady = paced.length ? `<section id="steady"><h2>Latency at a fixed reque
 // Builds over time, on the same scale: one line per test, from the oldest build to the newest.
 {% include "charts_history.tera" %}
 {% include "charts_analysis.tera" %}
+{% include "charts_ladder.tera" %}
+{% include "charts_trace.tera" %}
 {% include "charts_flame.tera" %}
 // CPU time by part of the server. With two builds, the bars of one test share a scale, so the shorter one shows what went away.
 const profiledTests = uniqueBy(times_by_test, t => `${t.backend} ${t.test} ${t.connections}`).map(t => times_by_test.filter(o => o.backend === t.backend && o.test === t.test && o.connections === t.connections))
@@ -196,19 +199,19 @@ const tuningPlots = (backend, i) => {
 const tunedBuild = buildOf(tuning.find(t => isSubject(t.server))?.version)
 const threads = tuning.length ? `<section id="handlers"><h2>How many request handlers</h2><p class="quiet">The same servers with ${handlers[0]} to ${handlers[handlers.length - 1]} request handlers in total, ${clients(tuning[0])}. The best setting for each side goes into the comparison. Run ${escape(tuning[0].run_id)}${tunedBuild ? `, ${us} build <code>${escape(tunedBuild)}</code>` : ''}.</p>${[...new Set(tuning.map(t => t.backend))].map(tuningPlots).join('')}</section>` : ''
 
-const problems = data.problems ?? [], answers = data.answers ?? [], wrong = tests.flatMap(t => t.servers.filter(s => s.failed > 0).map(s => ({ t, s })))
+const problems = data.problems ?? [], answers = data.answers ?? [], wrong = tests.flatMap(t => t.servers.filter(s => s.failed > 0).map(s => ({ t, s }))).concat((data.ladders ?? []).filter(s => s.failed > 0).map(s => ({ t: { ...s, test: `${s.test} at ${s.rate}/s` }, s })))
 const different = answers.filter(a => a.verdict === 'not valid'), differing = tests.filter(t => t.servers.some(s => s.why === 'the answers differ'))
-const requests = tests.flatMap(t => t.servers).reduce((sum, s) => sum + (s.requests ?? 0), 0)
+const requests = tests.flatMap(t => t.servers).concat(data.ladders ?? []).reduce((sum, s) => sum + (s.requests ?? 0), 0)
 const checks = `<section id="checks"><h2>Errors and checks</h2><p>${wrong.length ? `<span class="error">${plural(wrong.length, 'result')} had failed requests.</span>` : differing.length ? `All ${number(requests)} requests got the expected status, but <span class="error">the servers’ answers differ in ${plural(differing.length, 'test')}</span>.` : `All ${number(requests)} requests got the expected answer, on every server.`} ` +
   (answers.length ? `${answers.length - different.length} of ${answers.length} checks without a load gave the same answer as ${them}.` : 'This run did not include tests that only compare answers.') + '</p>' +
   (problems.length ? `<ul>${problems.map(p =>
-    `<li><span class="error">Problem:</span> ${escape([p.step === 'call' || p.step === 'compare' ? '' : p.step, p.server && nameOf(p.server), p.test].filter(Boolean).join(', '))}: ${escape(p.problem)}</li>`).join('')}</ul>` : '') + '</section>'
+    `<li><span class="error">Problem:</span> ${escape([p.step === 'call' || p.step === 'compare' ? '' : p.step, p.server && nameOf(p.server), p.test].filter(Boolean).join(', '))}: ${escape(p.problem)}</li>`).join('')}</ul>` : '') + steadyFigure + '</section>'
 
 const settings = data.settings ?? {}
-const method = `<footer class="small quiet"><h2>How this was measured</h2><p>Each server answers the same requests from the same load generator, on the same CPU cores (${escape(settings.server_cpus)}), one server at a time. Each test runs ${plural(data.planned, 'time')} per server${partial ? `, ${data.done} so far` : ''}, ${plural(settings.seconds, 'second')} each. ` +
+const method = `<footer class="small quiet"><h2>How this was measured</h2><p>Each server answers the same requests from the same load generator, on the same CPU cores (${escape(settings.server_cpus)}), one server at a time. Each test runs ${data.until_clear ? `until its result is clear, at most ${plural(data.planned, 'time')}` : plural(data.planned, 'time')} per server${partial ? `, ${data.done} so far` : ''}, ${plural(settings.seconds, 'second')} each. ` +
   `A test is “not valid” if the answer differs from ${them}’s, or if requests failed, or another server was busy meanwhile, in more than 1 in 20 repeats.</p>` + (data.machine ? `<p><code>${escape(data.machine).replace(/\n/g, ', ')}</code></p>` : '') + (data.versions ? `<p><code>${escape(data.versions).replace(/\n/g, ', ')}</code></p>` : '') +
   `<p>${data.servers.map(s => s.version).filter((v, i, all) => v && all.indexOf(v) === i).map(v => `<code>${escape(v)}</code>`).join('<br>')}</p>` +
-  (data.runs.length > 1 ? `<div class="runs"><h3>All runs</h3><ul>${data.runs.map(r => `<li><a href="/?run=${encodeURIComponent(r.run)}">${escape(r.run)}</a>, ${escape(r.started)}</li>`).join('')}</ul></div>` : '') + '</footer>'
+  ((data.runs ?? []).length > 1 ? `<div class="runs"><h3>All runs</h3><ul>${data.runs.map(r => `<li><a href="/?run=${encodeURIComponent(r.run)}">${escape(r.run)}</a>, ${escape(r.started)}</li>`).join('')}</ul></div>` : '') + '</footer>'
 
 const style = `<style>
 .answer { background: var(--band); color: #fff; padding: 20px 0 32px } .answer h1 { margin: 14px 0 10px } .answer .run { opacity: .8; background: none }
@@ -249,6 +252,8 @@ i.key.round { border-radius: 50% } i.key.worse { background: var(--error) } .tra
 .grid { max-width: 860px; table-layout: fixed; border-collapse: separate; border-spacing: 2px } .grid th, .grid td { border: 0 } .grid td:not(:first-child) { padding: 5px 10px; text-align: center; border-radius: 3px } .grid thead th:first-child { width: 36% } .grid thead th { text-align: center; color: var(--ink); padding: 0 4px 4px } .grid td:first-child { white-space: normal; padding-right: 12px; line-height: 1.25 } .grid th[colspan] { text-align: left; padding: 14px 0 4px; color: var(--ink); font-weight: 600 } .grid .none { color: var(--quiet) } .grid td[data-tip]:hover { box-shadow: 0 0 0 2px var(--ink) }
 .scatter { max-width: 860px; min-width: 560px } .corner { font-weight: 500 !important; fill: var(--ink) !important } .scatter circle { fill-opacity: .82 }
 .course { fill: none; stroke-width: 6; stroke-linecap: round; stroke-opacity: .6 } .course.subject { stroke: var(--subject) } .course.candidate { stroke: var(--candidate) }
+circle.hollow { fill: var(--ground) !important } circle.hollow.subject { stroke: var(--subject) } circle.hollow.candidate { stroke: var(--candidate) } circle.hollow.baseline { stroke: var(--baseline) } circle.hollow.other { stroke: var(--other) }
+.heat { max-width: none; min-width: 640px } .heat path.subject { fill: var(--subject) } .heat path.candidate { fill: var(--candidate) } .heat path.baseline { fill: var(--baseline) } .heat path.other { fill: var(--other) } .pause { fill: var(--error) } .trace { margin: 14px 0 22px } .cut { stroke: var(--error); stroke-width: 1.5; stroke-dasharray: 4 3 }
 circle.subject { fill: var(--subject) } circle.candidate { fill: var(--candidate) } circle.baseline { fill: var(--baseline) } circle.other { fill: var(--other) }
 i.subject { background: var(--subject) } i.candidate { background: var(--candidate) } i.baseline { background: var(--baseline) } i.other { background: var(--other) }
 .repeats { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; align-items: center; min-height: 32px } .strip { position: relative; height: 24px; margin-right: 8px; background: linear-gradient(var(--rule), var(--rule)) 0 12px / 100% 1px no-repeat } .strip i { position: absolute } .reach { top: 11px; height: 2px } .half { top: 5px; height: 14px; border-radius: 2px } .middle { top: 2px; height: 20px; width: 2px; margin-left: -1px; background: var(--ink) } .ends { display: flex; justify-content: space-between }
@@ -258,6 +263,6 @@ footer h2, footer h3 { color: var(--ink) } footer p { margin: 10px 0; max-width:
 @media (max-width: 640px) { .sides .track b { font-size: .75rem; padding: 0 4px } .change { grid-template-columns: minmax(0, 1fr) } .change.axis > span { display: none } .score { grid-template-columns: 92px minmax(0, 1fr); gap: 10px } .score code { display: block } .grid td:not(:first-child) { min-width: 0; padding: 5px 4px; font-size: .8125rem } .grid { min-width: 100% } .grid thead th { font-size: .7rem; padding: 0 0 4px } .grid thead th:first-child { width: 31% } .score .bar i { padding-left: 5px; font-size: .9rem } .grid td:first-child { padding-right: 4px } .controls label { width: 100% } .row { grid-template-columns: minmax(0, 1fr) auto } .row > .name { grid-area: 1 / 1 } .row .result { grid-area: 1 / 2; text-align: right } .row .track, .row .bars { grid-area: 2 / 1 / 3 / 3; margin: 0 14px } .row .bars { margin: 0 } .axis > span:empty, .sides > span:empty { display: none } .axis .track, .sides .track { grid-row: 1 } }
 </style>`
 // Links to the sections that this run has.
-const parts = [['grid', 'Overview', gridSection], ['history', 'History', journeySection], ['changes', 'Fixes', changeSection], ['tests', 'Every test', speed], ['clients', 'More clients', climbSection], ['costs', 'Cost', scatterSection], ['flames', 'Flame graph', flameSection], ['checks', 'Checks', checks]].filter(p => p[2])
+const parts = [['grid', 'Overview', gridSection], ['history', 'History', journeySection], ['changes', 'Fixes', changeSection], ['tests', 'Every test', speed], ['clients', 'More clients', climbSection], ['ladder', 'Growing traffic', ladderSection], ['costs', 'Cost', scatterSection], ['requests', 'Every request', traceSection], ['flames', 'Flame graph', flameSection], ['checks', 'Checks', checks]].filter(p => p[2])
 const contents = `<nav class="contents" aria-label="Sections"><div class="wide">${parts.map(([id, word]) => `<a href="#${id}">${word}</a>`).join('')}</div></nav>`
-style + header + contents + `<main class="wide">${gridSection}${journeySection}${changeSection}${speed}${steady}${climbSection}${scatterSection}${costs}${flameSection}${threads}${checks}${method}</main>`
+data.picture === 'requests' ? style + `<main class="wide">${traceSection}<footer class="small quiet"><p>Run ${escape(data.run)}</p></footer></main>` : style + header + contents + `<main class="wide">${gridSection}${journeySection}${changeSection}${speed}${steady}${climbSection}${ladderSection}${scatterSection}${costs}${traceSection}${flameSection}${threads}${checks}${method}</main>`
