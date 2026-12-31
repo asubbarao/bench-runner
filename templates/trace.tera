@@ -1,0 +1,14 @@
+{# One load on one server with every request logged, as rows of `traced_requests`. There is no warm-up before it: the first seconds are part of the picture.
+   Row: a row of planned_calls, with warmup. oha keeps the times in memory and prints them at the end, so logging them does not slow the load. #}
+INSERT INTO traced_requests BY NAME
+SELECT '{{ run_id }}' AS run_id, '{{ backend }}' AS backend, '{{ test }}' AS test, {{ connections }} AS connections, '{{ server }}' AS server,
+       "request-start" AS sent_s, "request-duration" * 1000 AS latency_ms, status
+FROM read_csv($src$
+    url={{ url }}
+    { {{ before_load }}
+    } > /dev/null
+    {{ beside_command }} > /dev/null 2>&1 & beside=$!
+    {{ load | replace(from="--output-format json", to="--output-format csv") }} -z {{ seconds }}s {{ request }}
+    kill $beside 2> /dev/null || true
+|$src$, header := true, columns := {'request-start': 'DOUBLE', 'DNS': 'DOUBLE', 'DNS+dialup': 'DOUBLE', 'Response-delay': 'DOUBLE', 'request-duration': 'DOUBLE', 'bytes': 'BIGINT', 'status': 'VARCHAR'})
+ORDER BY sent_s

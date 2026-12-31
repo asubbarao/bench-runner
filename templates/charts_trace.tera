@@ -1,0 +1,28 @@
+{# Part of charts.tera: every request of a traced load as a heat map, one picture per server on the same scales. Time runs to the right, latency upwards; the darker a cell,
+   the more requests. Row: data.traces, the rows of `traces`. #}
+const traces = data.traces ?? []
+const traceSection = (() => {
+  if (!traces.length) return ''
+  const levels = 7, left = 62, right = 990, top = 10, bottom = 190
+  const picture = (t, all) => {
+    const rows = all.flatMap(o => o.cells.map(c => c[1])), low = Math.min(...rows), high = Math.max(...rows) + 1, most = Math.max(...all.flatMap(o => o.cells.map(c => c[2])))
+    const x = column => +(left + (right - left) * column / 120).toFixed(1), y = step => +(bottom - (bottom - top) * (step - low) / (high - low)).toFixed(1), at = ms => y(6 * Math.log2(ms))
+    const level = n => most === 1 ? levels - 1 : Math.min(levels - 1, Math.floor(levels * Math.log(n) / Math.log(most)))
+    const wide = +(x(1) - x(0)).toFixed(1), tall = +(y(0) - y(1)).toFixed(1)
+    const paths = Array.from({ length: levels }, (_, i) => t.cells.filter(c => level(c[2]) === i).map(c => `M${x(c[0])} ${y(c[1] + 1)}h${wide}v${tall}h${-wide}z`).join(''))
+    const within = list => list.filter(ms => 6 * Math.log2(ms) >= low && 6 * Math.log2(ms) <= high), tens = [0.01, 0.1, 1, 10, 100, 1000, 10000]
+    const ticks = [[1], [1, 2, 5], [1, 1.5, 2, 3, 5, 7]].map(steps => within(tens.flatMap(ms => steps.map(s => s * ms)))).find((list, i) => list.length > 2 || i === 2), seconds = Math.round(t.column_s * 120)
+    const marks = Array.from({ length: seconds + 1 }, (_, i) => i).filter(s => s % Math.max(1, Math.ceil(seconds / 10)) === 0)
+    const columns = Array.from({ length: 120 }, (_, i) => { const mine = t.cells.filter(c => c[0] === i), sent = mine.reduce((sum, c) => sum + c[2], 0), slow = mine.length ? 2 ** ((Math.max(...mine.map(c => c[1])) + 1) / 6) : null
+      return `<rect class="reach" x="${x(i)}" y="${top}" width="${wide}" height="${bottom - top}" data-tip="${escape(`${nameOf(t.server)}, second ${(i * t.column_s).toFixed(2)}\nSent\t${plural(sent, 'request')}${slow ? `\nSlowest\tunder ${number(slow)} ms` : ''}`)}"/>` }).join('')
+    const pauses = t.longest.map(p => { const from = x(p.from_s / t.column_s), to = Math.min(right, x((p.from_s + p.ms / 1000) / t.column_s))
+      return `<rect class="pause" x="${from}" y="${bottom + 2}" width="${Math.max(3, to - from).toFixed(1)}" height="5" data-tip="${escape(`No answer for ${number(p.ms)} ms\nFrom\tsecond ${p.from_s.toFixed(2)}`)}"/>` }).join('')
+    return `<figure class="trace"><h3><i class="key ${colour(t.server)}"></i>${escape(nameOf(t.server))}</h3><p class="small quiet number">${number(t.requests)} requests. Half within ${number(t.latency[0])} ms, 99% within ${number(t.latency[1])} ms, the slowest took ${number(t.latency[3])} ms. ` +
+      `${t.pauses ? `<span class="error">${plural(t.pauses, 'pause')}</span> with no answer to anyone, the longest ${number(t.longest[0].ms)} ms.` : 'It never paused.'}</p>` +
+      `<div class="scroll"><svg class="heat" viewBox="0 0 1000 216" role="img" aria-label="${escape(`Every request to ${nameOf(t.server)}: latency over time`)}">${ticks.map(ms => `<line class="rule" x1="${left}" x2="${right}" y1="${at(ms)}" y2="${at(ms)}"/><text x="${left - 8}" y="${at(ms) + 4}" text-anchor="end">${number(ms)} ms</text>`).join('')}` +
+      paths.map((d, i) => d && `<path class="${colour(t.server)}" fill-opacity="${(0.16 + 0.84 * i / (levels - 1)).toFixed(2)}" d="${d}"/>`).join('') + pauses + columns + marks.map(s => `<text x="${x(s / t.column_s)}" y="211" text-anchor="${s === 0 ? 'start' : s === seconds ? 'end' : 'middle'}">${s} s</text>`).join('') + '</svg></div></figure>'
+  }
+  const sets = uniqueBy(traces, t => `${t.backend} ${t.test} ${t.connections}`).map(t => traces.filter(o => o.backend === t.backend && o.test === t.test && o.connections === t.connections))
+  return `<section id="requests"><h2>Every request</h2><p>One load per server from a cold start, with nothing averaged. Time runs to the right, latency upwards on a scale of doublings, and darker means more requests. A red mark under the picture is a pause: a stretch in which nobody got an answer.</p>` +
+    sets.map(all => `<h3 class="store">${escape(joined(testName(all[0]), store(all[0].backend), clients(all[0])))}</h3>${all.map(t => picture(t, all)).join('')}`).join('') + '</section>'
+})()

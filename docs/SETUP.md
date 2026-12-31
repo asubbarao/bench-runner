@@ -54,12 +54,13 @@ and `server_file(backend, server)` is its last part.
 | `test` | Its name. Tests named `response <size>`, such as `response 12 MB`, are drawn together to show the effect of answer size | required |
 | `target` | Path and query as a pattern: `/items/[1-9][0-9]{0,3}` asks for another id each time. Escape `?` as `\?` | required, except for `answer` tests |
 | `sample` | One plain path. Its answer is compared between the servers | `target`, when that has no pattern in it |
-| `kind` | `speed`: a load test. `stress`: one that may leave a server stuck, repeated at most 10 times. `long`: one long load. `answer`: no load, only the answer is compared | `speed` |
+| `kind` | `speed`: a load test. `stress`: one that may leave a server stuck, repeated at most 10 times. `long`: one long load. `ladder`: like `speed`, and what a test with `rates` is. `answer`: no load, only the answer is compared | `speed` |
 | `connections` | A list: one test for each number | `[32]`, or `[1]` for `answer` |
 | `method`, `headers`, `body` | `headers` is a list of `Name: value`. A body is sent as JSON | GET, or POST when there is a body |
 | `body_file`, `form` | A file in `$RESULTS_DIR` to send as the body. With `form`, as a file upload named `file` | none |
 | `expected` | The right status. Any other one counts as a failure | `200` |
 | `rate` | Requests per second, fixed. The verdict then uses 99th percentile latency, if every server keeps up with the rate | as fast as it goes |
+| `rates` | A list of rates: one test for each, named `<test> at <rate>/s`. The page draws latency as the traffic grows, and `capacity()` says what each server held. Start well below the limit and double | none |
 | `load_seconds` | Length of the load, for `long` tests | the run's setting |
 | `reconnect` | A new connection for every request | false |
 | `before_load` | Shell commands run before each load, such as putting deleted rows back. `$url` is the server's address | nothing |

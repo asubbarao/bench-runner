@@ -3,19 +3,23 @@
 -- and run again: every call is saved as it finishes, and a run with the same run id restarts the servers and makes only the calls that are missing.
 -- Every statement it sends ends up in `dispatches`, with its status and error.
 INSERT INTO dispatches BY NAME
-WITH run_logged AS MATERIALIZED (                 -- first step: the run, its machine and its versions
+WITH missing_calls AS MATERIALIZED (              -- what this run has no row for yet, without the tests that are settled
+    SELECT p.* FROM planned_calls p SEMI JOIN picked_tests USING (test, connections) SEMI JOIN picked_servers USING (backend, server)
+    ANTI JOIN calls c USING (run_id, backend, test, connections, server, repeat_no)
+    ANTI JOIN (SELECT s.* FROM settled_tests s JOIN settings USING (run_id) WHERE until_clear) s USING (run_id, backend, test, connections)
+), run_logged AS MATERIALIZED (                 -- first step: the run, its machine and its versions
     SELECT run_id, results_dir, executable_sql, array_agg(quackapi_selfdispatch(executable_sql)) AS receipts
-    FROM (SELECT *, render('run.tera', s) AS executable_sql FROM (FROM settings CROSS JOIN (SELECT before_run, versions_command FROM project_facts)) s) GROUP BY ALL
-), started AS MATERIALIZED (                    -- second step: a clean start of each picked server
+    FROM (SELECT *, render('run.tera', s) AS executable_sql FROM (FROM settings CROSS JOIN (SELECT before_run, versions_command FROM project_facts)) s) r
+    WHERE NOT until_clear OR EXISTS (FROM missing_calls m WHERE m.run_id = r.run_id) GROUP BY ALL      -- a round with nothing left to do does nothing
+), started AS MATERIALIZED (                    -- second step: a clean start of each server that has calls to answer
     SELECT s.run_id, backend, server, s.executable_sql, array_agg(quackapi_selfdispatch(s.executable_sql)) AS receipts
     FROM run_logged CROSS JOIN UNNEST(receipts) AS u(receipt)
-    CROSS JOIN server_starts s SEMI JOIN picked_servers USING (backend, server)
+    CROSS JOIN server_starts s SEMI JOIN missing_calls USING (backend, server)
     WHERE receipt.status = 200 GROUP BY ALL
-), calls_to_make AS (                          -- third step: every picked test on every port that this run has no row for yet
+), calls_to_make AS (                          -- third step: the missing calls, on every server that came up
     SELECT p.*, dense_rank() OVER (ORDER BY repeat_no) AS round_no
     FROM (SELECT backend, server FROM started CROSS JOIN UNNEST(receipts) AS u(receipt) WHERE receipt.rows[1].ready::BOOLEAN) ready_servers
-    JOIN planned_calls p USING (backend, server) SEMI JOIN picked_tests USING (test, connections)
-    ANTI JOIN calls c USING (run_id, backend, test, connections, server, repeat_no)
+    JOIN missing_calls p USING (backend, server)
 ), calls_in_order AS (                          -- the tests change order in every repeat, and so do the servers within a test
     SELECT p.run_id, backend, server, test, connections, repeat_no, p, row_number() OVER (ORDER BY repeat_no, hash(test, connections, backend, repeat_no), hash(server, test, connections, repeat_no)) AS step_no
     FROM calls_to_make p WHERE round_no <= batch

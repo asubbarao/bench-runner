@@ -5,4 +5,4 @@ WITH page_to_save AS (
 ), saved AS MATERIALIZED (
     SELECT array_agg(quackapi_selfdispatch(executable_sql)) AS receipts FROM page_to_save
 )
-SELECT receipt.status, coalesce(receipt.error, CASE WHEN receipt.status <> 200 THEN receipt.body END) AS error FROM saved CROSS JOIN UNNEST(receipts) AS u(receipt);
+SELECT CASE WHEN receipt.status <> 200 THEN error(concat('The page was not saved: ', coalesce(receipt.error, receipt.body))) END AS problem FROM saved CROSS JOIN UNNEST(receipts) AS u(receipt);

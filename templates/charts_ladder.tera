@@ -1,0 +1,25 @@
+{# Part of charts.tera: latency as the request rate rises (the rows of ladder_steps), and whether the machine kept its speed during the run (machine_speed). #}
+const ladders = data.ladders ?? []
+const ladderSets = uniqueBy(ladders, l => `${l.backend} ${l.test} ${l.connections}`).map(l => ladders.filter(o => o.backend === l.backend && o.test === l.test && o.connections === l.connections))
+// The highest rate a server held, with every lower rate held too.
+const holds = steps => { const failed = steps.findIndex(s => !s.kept_up); return failed === 0 ? null : steps[failed < 0 ? steps.length - 1 : failed - 1].rate }
+const ladderSection = !ladderSets.length ? '' : `<section id="ladder"><h2>As traffic grows</h2><p>Every server gets the same number of requests per second, step by step. Latency stays flat until a server is near its limit, then it climbs. A hollow dot means that the server fell behind: it answered less than 95% of what was asked, and its queue grew.</p>` +
+  `<p class="keys small">${uniqueBy(ladders, l => l.server).map(l => `<span><i class="key ${colour(l.server)}"></i>${escape(nameOf(l.server))}</span>`).join('')}</p><div class="figures">` +
+  ladderSets.map(set => { const rates = [...new Set(set.map(s => s.rate))].sort((a, b) => a - b), servers = [...new Set(set.map(s => s.server))].map(server => ({ server, steps: rates.map(r => set.find(s => s.server === server && s.rate === r)).filter(Boolean) }))
+    const words = servers.map(({ server, steps }) => { const rate = holds(steps); return `${escape(nameOf(server))} ${rate == null ? `fell behind at ${number(rates[0])}` : `held ${rate === rates[rates.length - 1] ? 'all of ' : ''}${number(rate)}`}` })
+    return `<div>${plot({ title: `${joined(testName(set[0]), store(set[0].backend))}: 99th percentile latency, ms`, about: 'by requests per second asked for', labels: rates.map(r => number(r)), unit: 'ms', log: true,
+      lines: servers.map(({ server, steps }) => ({ server, values: rates.map(r => steps.find(s => s.rate === r)?.p99), hollow: rates.map(r => steps.find(s => s.rate === r)?.kept_up === false), notes: rates.map(r => { const s = steps.find(s => s.rate === r); return s && !s.kept_up ? `, answered ${number(s.answered)} per second` : '' }) })) })}` +
+      `<p class="small">Requests per second: ${words.join(', ')}.</p></div>` }).join('') + '</div></section>'
+
+// The baseline is the same program from first to last repeat, so when all its tests move together, the machine did.
+const speeds = data.machine_speed ?? [], moves = data.steadiness?.machine_changes ?? []
+const steadyFigure = speeds.length < 10 ? '' : (() => {
+  const low = Math.min(0.8, ...speeds.map(s => s.v)) - 0.03, high = Math.max(1.2, ...speeds.map(s => s.v)) + 0.03, first = speeds[0].n, last = speeds[speeds.length - 1].n
+  const x = n => +(48 + 640 * (n - first) / (last - first)).toFixed(1), y = v => +(130 - 116 * (v - low) / (high - low)).toFixed(1)
+  const words = moves.length ? `The machine changed speed after repeat ${moves.map(m => `${m.after_repeat} (${Math.round(100 * Math.abs(m.ratio - 1))}% ${m.ratio < 1 ? 'slower' : 'faster'})`).join(', then ')}.` : 'The machine kept its speed from the first repeat to the last.'
+  const moved = data.steadiness?.ratios_moved ?? 0
+  return `<h3 class="store">Was the machine steady?</h3><p>${words} ${moved ? `The comparison itself moved with it, or by itself, in ${moved} of ${plural(data.steadiness.ratios, 'test')}.` : 'No comparison moved during the run.'}</p>` +
+    `<div class="scroll"><svg class="scatter" viewBox="0 0 700 156" role="img" aria-label="Speed of the machine in every repeat">${[0.8, 1, 1.2].filter(v => v > low && v < high).map(v => `<line class="rule${v === 1 ? ' level' : ''}" x1="48" x2="688" y1="${y(v)}" y2="${y(v)}"/><text x="40" y="${y(v) + 4}" text-anchor="end">${Math.round(100 * v)}%</text>`).join('')}` +
+    moves.map(m => `<line class="cut" x1="${x(m.after_repeat + 0.5)}" x2="${x(m.after_repeat + 0.5)}" y1="6" y2="134"/>`).join('') + speeds.map(s => `<circle class="baseline" cx="${x(s.n)}" cy="${y(s.v)}" r="4" data-tip="${escape(`Repeat ${s.n}\n${Baseline}\t${Math.round(100 * s.v)}% of its usual speed`)}"/>`).join('') +
+    `<text x="48" y="152">1st repeat</text><text x="688" y="152" text-anchor="end">${last}th</text></svg></div>`
+})()

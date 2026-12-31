@@ -1,0 +1,9 @@
+{# Draws the traced requests of one run as $RESULTS_DIR/trace.html, a page that opens anywhere. Row: run_id and results_dir. #}
+COPY (
+    WITH drawn AS (
+        SELECT to_json({picture: 'requests', project: any_value(n), roles: any_value(w.roles), backends: any_value(b.backends), run: '{{ run_id }}', tests: [], servers: [], runs: [], traces: array_agg(t ORDER BY backend, test, connections, server)}) AS data
+        FROM traces t CROSS JOIN page_names n CROSS JOIN (SELECT array_agg({server: server, role: role, title: title}) AS roles FROM shown_servers WHERE NOT is_variant) w
+        CROSS JOIN (SELECT array_agg(s ORDER BY place) AS backends FROM shown_backends s) b WHERE t.run_id = '{{ run_id }}'
+    )
+    SELECT render('page.tera', {title: title, project: title, about: about, nav: '', body: quickjs(render('charts.tera', {data: data::VARCHAR}))}) AS html FROM drawn CROSS JOIN project_facts
+) TO '{{ results_dir }}/trace.html' (FORMAT csv, HEADER false, QUOTE '', DELIMITER '\0', ESCAPE '')

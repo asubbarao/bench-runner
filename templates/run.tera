@@ -1,7 +1,7 @@
 {# Logs the run itself: settings, machine and tool versions, after the setup's own preparation. Row: a row of settings with before_run and versions_command. #}
 INSERT OR REPLACE INTO runs BY NAME
 SELECT '{{ run_id }}' AS run_id, current_timestamp AS started_at,
-       {server_cpus: '{{ server_cpus }}', load_cpus: '{{ load_cpus }}', repeats: {{ repeats }}, seconds: {{ seconds }}} AS settings, version() AS runner, *
+       {server_cpus: '{{ server_cpus }}', load_cpus: '{{ load_cpus }}', repeats: {{ repeats }}, seconds: {{ seconds }}} AS settings, version() AS runner, {{ until_clear }} AS until_clear, *
 FROM read_json($src$
     mkdir -p {{ results_dir }}
     { {{ before_run }}
