@@ -139,5 +139,5 @@ serve)
     start=(-f "$sql/api_start.sql")
     has "$(load RUNNER_QUACKAPI quackapi); SET quackapi_job_workers = 1" || { start=(); echo "bench-runner: POST /runs is off, because this quackapi has no background jobs yet (0.3.0 has them). The pages and GET /runs work" >&2; }
     exec taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" \
-        -f "$sql/live.sql" -f "$sql/api.sql" "${start[@]}" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('sleep infinity |')" ;;
+        -f "$sql/live.sql" -f "$sql/api.sql" "${start[@]}" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('tail --pid=\$PPID -f /dev/null |')" ;;
 esac

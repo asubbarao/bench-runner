@@ -19,5 +19,13 @@ jobs:
         run: ./bench-runner run examples/two-servers --answers
       - name: Run the first example
         run: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms
+      - name: Serve the pages and read the results over HTTP
+        timeout-minutes: 2
+        run: |
+          ./bench-runner serve examples/two-servers &
+          curl -fsS --retry 30 --retry-delay 1 --retry-connrefused -o /dev/null http://127.0.0.1:8200/runs
+          for page in / /live; do curl -fsS "http://127.0.0.1:8200$page" | grep '<svg\|<canvas\|<script' > /dev/null; done
+          curl -fsS http://127.0.0.1:8200/runs | jq -e 'length >= 1'
+          kill %1
       - name: Test the flame graph file
         run: ./tools/duckdb -bail -no-agent -init /dev/null -f flame/test.sql
