@@ -13,18 +13,17 @@
 | `duckfn_kuva` | Live charts as SVG, about 3 ms each, with nothing loaded from the internet | [shijianjs/duckfn-kuva](https://github.com/shijianjs/duckfn-kuva) |
 | `quack_flamegraph` | Reads profiler stacks as tables | [kevintruong/quack-flamegraph](https://github.com/kevintruong/quack-flamegraph) |
 
-## Build one yourself
+Quackapi comes the usual way, so you can also use it on its own:
 
-This is only needed when one has no build for DuckDB 2.0.1 on your machine. For `quackapi`, `tera`, `shellfs` and `quickjs`, which are written in C++,
-take the branch for DuckDB 2.0 if there is one, and follow the README of the repository:
-
-```bash
-git clone --recurse-submodules https://github.com/query-farm/tera && cd tera && git checkout v2.0 && git submodule update --init --recursive
-GEN=ninja make release      # build/release/extension/tera/tera.duckdb_extension
+```sql
+INSTALL quackapi FROM community;
+LOAD quackapi;
 ```
 
-`quack_flamegraph` and `duckfn_kuva` are written in Rust. This is the first, on x86-64; the second needs no `sed`. The script that adds the metadata comes with the
-[extension CI tools](https://github.com/duckdb/extension-ci-tools).
+## Flame graphs: build `quack_flamegraph`
+
+Its download does not load in DuckDB 2.0 yet. Everything but `profile` and `--live flame` works without it. To have those, build it on x86-64. The script that adds the
+metadata comes with the [extension CI tools](https://github.com/duckdb/extension-ci-tools).
 
 ```bash
 git clone https://github.com/duckdb/extension-ci-tools

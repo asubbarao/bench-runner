@@ -85,7 +85,7 @@ Open http://127.0.0.1:8200/live during a run, or `/` for the results so far. `PA
 | `--live` | What it does |
 |---|---|
 | left out | Reads `/proc` and the kernel's TCP counters once a second, the same way for every server |
-| `inside` | Also asks Quackapi servers about their running requests, through the setup's `inside_path`. It costs them about 4% |
+| `inside` | Also asks Quackapi servers about their running requests, through the setup's `inside_path`. Needs Quackapi 0.3.0. It costs them about 4% |
 | `flame` | Also samples the server under load with `perf` and draws a flame graph. It slows the server |
 | `off` | Nothing |
 
@@ -100,6 +100,7 @@ and draws the stacks of any profiler. It is one SQL file that works in every pro
 ## Start runs over HTTP
 
 `./bench-runner serve my-setup` keeps the pages up and takes runs from other programs on the same machine. Runs wait in a queue and go one at a time.
+Starting runs this way needs Quackapi 0.3.0 or later. With an older one, `serve` says so and only shows the pages and the results.
 
 ```bash
 curl -X POST http://127.0.0.1:8200/runs -H 'Content-Type: application/json' \

@@ -52,7 +52,7 @@ while IFS='|' read -r name purpose check; do
     fi
     if works "$name" "$check"; then echo "ok       $name $(built "$name")"; else echo "missing  $name $(built "$name"): $purpose"; [ -z "$said" ] || echo "         DuckDB says: ${said:0:900}"; case "$purpose" in required*) failed=1 ;; esac; fi
 done <<'L'
-quackapi|required, version 0.3.0 or later. README.md says how to build it|SET quackapi_job_workers = 1; CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)
+quackapi|required|
 tera|required|
 shellfs|required|
 quickjs|without it there is no results page|

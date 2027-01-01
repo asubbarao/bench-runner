@@ -6,6 +6,7 @@ You get a verdict per route, one for the whole mix, and a check that the change 
 ## Try it on the example shop
 
 `shop.sql` is a small [Quackapi](https://github.com/asubbarao/quackapi) app with a slow route, and `change.sql` is an index that may help.
+Recording is new in Quackapi 0.3.0. With an older one, `shop.sql` stops with an error that `quackapi_record` does not exist.
 
 ```bash
 cd examples/recorded-traffic

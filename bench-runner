@@ -88,7 +88,6 @@ runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -un
 has() { said=$("$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" 2>&1 > /dev/null); }       # $said is what DuckDB answered
 
 for need in "$(load RUNNER_QUACKAPI quackapi)" "$(load TERA tera)" "$(load SHELLFS shellfs)"; do has "$need" || fail "this fails in $RUNNER_BIN: $need. README.md says where the extensions come from. DuckDB says: $said"; done
-has "$(load RUNNER_QUACKAPI quackapi); SET quackapi_job_workers = 1; CREATE OR REPLACE QUEUE check_age WITH (max_attempts = 1)" || fail "this quackapi is too old: the runner needs 0.3.0 or later. README.md says how to build it"
 engine=(-bail -cmd "$(load RUNNER_QUACKAPI quackapi)" -cmd "$(load TERA tera)" -cmd "$(load SHELLFS shellfs)")
 pages=(); drawing=$(load QUICKJS quickjs)
 if has "$drawing"; then engine+=(-cmd "$drawing"); pages=(-f "$sql/dashboard.sql"); else echo "bench-runner: no results page, because this fails: $drawing" >&2; fi
@@ -137,6 +136,8 @@ run | profile | trace)
     case "$(tail -n 1 "$RESULTS_DIR/report.txt" | jq -r .valid 2> /dev/null)" in true) exit 0 ;; false) exit 2 ;; *) exit 1 ;; esac ;;
 serve)
     [ ${#live[@]} -gt 0 ] || fail "serve needs the live page"
+    start=(-f "$sql/api_start.sql")
+    has "$(load RUNNER_QUACKAPI quackapi); SET quackapi_job_workers = 1" || { start=(); echo "bench-runner: POST /runs is off, because this quackapi has no background jobs yet (0.3.0 has them). The pages and GET /runs work" >&2; }
     exec taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" \
-        -f "$sql/live.sql" -f "$sql/api.sql" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('sleep infinity |')" ;;
+        -f "$sql/live.sql" -f "$sql/api.sql" "${start[@]}" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('sleep infinity |')" ;;
 esac

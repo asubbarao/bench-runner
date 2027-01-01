@@ -28,8 +28,6 @@ git clone https://github.com/asubbarao/bench-runner && cd bench-runner
 `install` puts the official DuckDB 2.0.1 and the load generator [`oha`](https://github.com/hatoo/oha) into `tools/`, installs the DuckDB extensions, and says which of
 them work. If one is missing, see [below](#if-an-extension-is-missing).
 
-**As of December 31, 2026, `quackapi` will be missing**: DuckDB's repository still has its November version, and the runner needs 0.3.0. Until that is out, [build it](#if-an-extension-is-missing).
-
 The run asks whether a cache makes a small Python server faster, and takes about a minute and a half. At the end it prints a table and where it saved the results page.
 Open http://127.0.0.1:8200/live while it runs. The servers stay up afterwards so that you can try them; `./bench-runner stop examples/two-servers` ends them.
 
@@ -121,18 +119,7 @@ The largest setup that uses it compares Quackapi with FastAPI: [`quackapi/bench`
 
 `quackapi`, `tera` and `shellfs` are required. Without `quickjs` there is no results page, without `duckfn_kuva` no live page, and without `quack_flamegraph` no flame graphs.
 
-`./bench-runner install` prints what DuckDB says about each one that is missing. An extension only loads in the DuckDB version it was built for. To use a Quackapi you built
-yourself, run the runner with the DuckDB that was built along with it. The build needs Git, CMake, Ninja, Python 3 and a C++ compiler, and takes a while:
-
-```bash
-git clone --recurse-submodules https://github.com/asubbarao/quackapi ../quackapi
-(cd ../quackapi && GEN=ninja make release)
-export RUNNER_BIN=$PWD/../quackapi/build/release/duckdb
-"$RUNNER_BIN" -unsigned -c "FORCE INSTALL '../quackapi/build/release/extension/quackapi/quackapi.duckdb_extension'"
-./bench-runner install      # gets the others for that DuckDB, and says what works now
-```
-
-[docs/EXTENSIONS.md](docs/EXTENSIONS.md) has the sources of the others, and how to build them.
+`./bench-runner install` prints what DuckDB says about each one that is missing. [docs/EXTENSIONS.md](docs/EXTENSIONS.md) says what each is for and where it comes from.
 
 ## License
 
