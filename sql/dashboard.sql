@@ -92,14 +92,18 @@ LEFT JOIN (SELECT run_id, backend, test, connections, server, array_agg(round(ra
 LEFT JOIN (SELECT * EXCLUDE (repeats) FROM uneven_loads) u USING (run_id, backend, test, connections, server)
 WHERE NOT ends_with(server, ' threads') AND c.verdict <> 'no baseline';     -- a tuning run has no baseline beside each server
 
--- The full runs in order: every test at least 50 times, against the baseline. Small runs answer one question each and are left out.
+-- The full runs in order: every test at least 50 times, and a fifth or more of the tests of the largest run. Smaller runs answer one question each
+-- and are left out. A build whose version names no commit is called by the commit in its label.
 CREATE OR REPLACE VIEW milestones AS
 WITH results AS (
-    SELECT s.* REPLACE (max(s.finished_at) OVER (PARTITION BY s.run_id) AS finished_at), r.started_at, string_split(string_split(l.version, ', ')[1], ' ') AS words, coalesce(words[2], words[1], '') AS build
+    SELECT s.* REPLACE (max(s.finished_at) OVER (PARTITION BY s.run_id) AS finished_at), r.started_at, string_split(string_split(l.version, ', ')[1], ' ') AS words, coalesce(nullif(words[2], ''), nullif(regexp_extract(l.label, '\b[0-9a-f]{7,40}\b'), ''), words[1], '') AS build
     FROM speeds_against_baseline s JOIN runs r USING (run_id) JOIN server_log l USING (run_id, backend, server) JOIN shown_servers n USING (server)
     WHERE n.role IN ('subject', 'candidate') AND s.rate IS NULL AND s.repeats_done >= 50 AND s.verdict <> 'not valid' AND s.ratio IS NOT NULL
+), sizes AS (
+    SELECT run_id, count(DISTINCT (backend, test, connections)) AS tests FROM results GROUP BY ALL
 )
-SELECT * EXCLUDE (words), dense_rank() OVER (ORDER BY started_at, server) AS milestone FROM results;
+SELECT r.* EXCLUDE (words), dense_rank() OVER (ORDER BY started_at, server) AS milestone
+FROM results r SEMI JOIN (FROM sizes QUALIFY tests >= max(tests) OVER () / 5) USING (run_id);
 
 -- How many request handlers suit each server: the newest tuning run, one row per test, server and total handlers.
 CREATE OR REPLACE VIEW tuning AS
