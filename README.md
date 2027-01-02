@@ -117,7 +117,7 @@ The largest setup that uses it compares Quackapi with FastAPI: [`quackapi/bench`
 
 ## If an extension is missing
 
-`quackapi`, `tera` and `shellfs` are required. Without `quickjs` there is no results page, without `duckfn_kuva` no live page, and without `quack_flamegraph` no flame graphs.
+`quackapi`, `tera` and `shellfs` are required. Without `quickjs` there is no results page, and without `duckfn_kuva` no live page.
 
 `./bench-runner install` prints what DuckDB says about each one that is missing. [docs/EXTENSIONS.md](docs/EXTENSIONS.md) says what each is for and where it comes from.
 

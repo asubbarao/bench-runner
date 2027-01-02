@@ -57,7 +57,6 @@ tera|required|
 shellfs|required|
 quickjs|without it there is no results page|
 duckfn_kuva|without it there is no live page|
-quack_flamegraph|without it there are no flame graphs|
 L
 [ "$failed" = 0 ] || exit 1
 echo "Ready. Try: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms"

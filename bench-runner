@@ -132,7 +132,6 @@ if [ "$LIVE" != off ]; then
 fi
 if [ "$command" = profile ] || [ "$LIVE" = flame ]; then
     "$PERF_BIN" --version > /dev/null 2>&1 || fail "$PERF_BIN does not run here. Set PERF_BIN to a perf that does, such as one in /usr/lib/linux-tools"
-    engine+=(-cmd "$(load FLAMEGRAPH quack_flamegraph)")
 fi
 
 case "$command" in
