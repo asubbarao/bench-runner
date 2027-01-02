@@ -84,7 +84,7 @@ LEFT JOIN measurements f ON f.run_id = s.run_id AND f.backend = s.backend AND f.
 -- Each server beside the one it is compared with. `ratio` is the median ratio of the pairs, and `ratio_low` to `ratio_high` its
 -- 95% range, read off the sorted ratios (a sign test), so it assumes nothing about how they are spread. The verdict is 'faster' or 'slower'
 -- only when that range leaves out 1. `precision` is half the range as a part of the ratio (0.03: give or take 3%), and `difference_under` the largest lead of either
--- side that the range leaves open: with 'too close to call' and 0.04, neither is more than 4% ahead. It is 'no baseline' when the run left out the server to compare with. A failed repeat is left out and counted; more than 1 in 20 makes the result not valid.
+-- side that the range leaves open: with 'too close to call' and 0.04, neither is more than 4% ahead. `slower_by_at_least` is how far even the best end of the range is below 1, or 0. It is 'no baseline' when the run left out the server to compare with. A failed repeat is left out and counted; more than 1 in 20 makes the result not valid.
 CREATE OR REPLACE VIEW comparison AS
 WITH per_server AS (
     SELECT run_id, backend, test, connections, server, against, judged_on, len(array_agg(repeat_no)) AS repeats, count(ratio) AS pairs,
@@ -102,6 +102,7 @@ WITH per_server AS (
 SELECT run_id, backend, test, connections, server, round(rps) AS requests_per_s, round(against_rps) AS against_requests_per_s, round(ratio, 2) AS ratio,
        round(ratios[low_rank], 2) AS ratio_low, round(ratios[-low_rank], 2) AS ratio_high,
        round((ratios[-low_rank] - ratios[low_rank]) / 2 / ratio, 3) AS precision, round(greatest(ratios[-low_rank], 1 / ratios[low_rank]) - 1, 3) AS difference_under,
+       CASE WHEN pairs >= 6 THEN round(greatest(1 - ratios[-low_rank], 0), 4) END AS slower_by_at_least,
        CASE WHEN len(list_filter(against_answers, lambda a: a IS NOT NULL)) = 0 THEN 'no baseline'
             WHEN answers IS DISTINCT FROM against_answers OR greatest(failed_repeats, against_failed_repeats) > repeats / 20 THEN 'not valid'
             WHEN server = against THEN 'baseline'
