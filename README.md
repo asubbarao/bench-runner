@@ -3,9 +3,10 @@
 Which of these web servers is faster, by how much, and could it be luck? You describe your servers and tests in one SQL file. bench-runner starts
 the servers, sends each the same requests in turn, checks that their answers match, and tells you.
 
-![The results page of one run: a changed version of an app against today's, on four tests. Two are faster, two are too close to call, and each has its 95% range.](docs/images/results.png)
+![The results page of a real run, Quackapi against FastAPI: every test is a column standing in water, and the water is FastAPI's speed. 135 of 147 columns stand clear of it, 5 are under it.](docs/images/results.jpg)
 
-*An example app before and after adding a database index, tested on requests it had recorded. [Try it yourself](examples/recorded-traffic).*
+*Every run ends with a page of results, and from six tests up it opens like this one. Each column is a test, the water is the other server's speed, and a slower test is under
+water. Turn it, point at a column, or play the runs so far. [A smaller example to run yourself](examples/recorded-traffic).*
 
 - **It doesn't call noise a result.** The servers take turns within every repeat, so a slow moment on the machine hits both. A test is only "faster" if the
   whole 95% range of the ratio is on one side.

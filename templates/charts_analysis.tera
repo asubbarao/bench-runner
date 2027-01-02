@@ -9,11 +9,11 @@ const cellOf = (test, connections, backend) => paired.find(t => t.test === test 
 const bytes = text => { const [, n, unit] = text.match(/([\d.]+) (B|KB|MB)/) ?? [, 0, 'B']; return n * { B: 1, KB: 1e3, MB: 1e6 }[unit] }
 const gridTests = uniqueBy(paired, t => `${t.test} ${t.connections}`).filter(t => stores.filter(b => cellOf(t.test, t.connections, b)).length >= 3)
 const several = t => gridTests.filter(o => o.test === t.test).length > 1
-const tint = ratio => { const strength = Math.min(1, Math.abs(Math.log2(ratio)) / 2.2); return `background: color-mix(in oklab, var(--${ratio >= 1 ? 'subject' : 'baseline'}) ${Math.round(12 + 58 * strength)}%, var(--ground))` }
+const tint = ratio => { const strength = Math.min(1, Math.abs(Math.log2(ratio)) / 1.6); return `background: color-mix(in oklab, var(--${ratio >= 1 ? 'subject' : 'baseline'}) ${Math.round(14 + 86 * strength)}%, #f3f1e6); color: var(--band); font-weight: 600` }
 const compareTip = t => { const a = mine(t), b = theirs(t)
   return `${joined(testName(t), store(t.backend), clients(t))}\n[${colour(a.server)}] ${nameOf(a.server)}\t${number(a.rps)} requests/s\n` + (b ? `[baseline] ${nameOf(b.server)}\t${number(b.rps)} requests/s\n` : '') + `Ratio\t${times(a.ratio)}, ${a.verdict}\n95% range\t${times(a.low)} to ${times(a.high)}` +
     (b ? `\n99th percentile\t${number(a.p99)} against ${number(b.p99)} ms\nCPU per request\t${number(a.cpu)} against ${number(b.cpu)} µs` : '') }
-const gridCell = t => !t ? '<td class="none">–</td>' : `<td style="${mine(t).verdict === 'too close to call' ? 'background: var(--soft)' : tint(mine(t).ratio)}" data-tip="${escape(compareTip(t))}">${mine(t).ratio >= 10 ? mine(t).ratio.toFixed(0) : mine(t).ratio.toFixed(mine(t).ratio >= 3 ? 1 : 2)}</td>`
+const gridCell = t => !t ? '<td class="none">–</td>' : `<td style="${mine(t).verdict === 'too close to call' ? 'background: var(--soft); color: var(--quiet)' : tint(mine(t).ratio)}" data-tip="${escape(compareTip(t))}">${mine(t).ratio >= 10 ? mine(t).ratio.toFixed(0) : mine(t).ratio.toFixed(mine(t).ratio >= 3 ? 1 : 2)}</td>`
 // One heading per area, in the order the setup lists them.
 const areas = [...new Set((data.areas ?? []).concat(gridTests.map(t => t.area)))]
 const gridRows = areas.map(area => { const rows = gridTests.filter(t => t.area === area)
@@ -22,7 +22,7 @@ const gridRows = areas.map(area => { const rows = gridTests.filter(t => t.area =
 const sized = stores.map(b => { const list = paired.filter(t => t.backend === b && /^response/.test(t.test)).sort((x, y) => bytes(x.test) - bytes(y.test)); return list.length > 1 ? { b, small: list[0], large: list[list.length - 1] } : null }).filter(Boolean)
 // Tests named 'response 1 KB' and so on ask one route for more and more.
 const gridWords = sized.length > 1 && sized.every(s => mine(s.large).ratio > mine(s.small).ratio) ? `<p>The larger the answer, the better ${us} does against ${them}: ${sized.map(s => `${times(mine(s.small).ratio)} to ${times(mine(s.large).ratio)} on ${escape(store(s.b))}`).join(', ')}, from ${escape(sized[0].small.test.replace('response ', ''))} to ${escape(sized[0].large.test.replace('response ', ''))}.</p>` : ''
-const gridSection = gridTests.length < 3 || stores.length < 3 ? '' : `<section id="grid"><h2>The same test on every backend</h2>${gridWords}<p class="quiet">Times ${them}’s requests per second. Blue is faster, orange slower, gray too close to call.</p><div class="scroll"><table class="grid"><thead><tr><th></th>${stores.map(b => `<th>${escape(store(b))}</th>`).join('')}</tr></thead><tbody>${gridRows}</tbody></table></div></section>`
+const gridSection = gridTests.length < 3 || stores.length < 3 ? '' : `<section id="grid"><h2>The same test on every backend</h2>${gridWords}<p class="quiet">Times ${them}’s requests per second. Yellow is faster, red slower, gray too close to call.</p><div class="scroll"><table class="grid"><thead><tr><th></th>${stores.map(b => `<th>${escape(store(b))}</th>`).join('')}</tr></thead><tbody>${gridRows}</tbody></table></div></section>`
 
 // More and more clients: both servers' own numbers, one measure at a time.
 const climbing = uniqueBy(paired, t => `${t.backend} ${t.test}`).map(t => paired.filter(o => o.backend === t.backend && o.test === t.test).sort((a, b) => a.connections - b.connections)).filter(list => list.length > 2 && list.every(theirs))

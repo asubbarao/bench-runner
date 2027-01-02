@@ -1,5 +1,5 @@
 {# The frame of every page the runner serves: look, header links and tooltips. Row: title, project and about (text), nav (links, HTML), body (HTML).
-   The subject is blue and the baseline orange on every page; red with a word beside it always means an error. #}
+   One palette for every theme: deep water, the subject yellow, the baseline red. An error always has a word beside it. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -7,23 +7,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{ title | escape }}</title>
 <meta name="description" content="{{ about | escape }}">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@600..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
 <style>
-:root { color-scheme: light dark;
-  --ground: light-dark(#ffffff, #14171c); --soft: light-dark(#f2f4f7, #1d2229); --rule: light-dark(#dde1e7, #313842);
-  --ink: light-dark(#14181f, #e9ecf0); --quiet: light-dark(#5a6472, #a0a9b5);
-  --subject: light-dark(#2a78d6, #3987e5); --candidate: light-dark(#00b894, #00a888); --baseline: light-dark(#eb6834, #d95926); --other: light-dark(#8b95a3, #77818e);
-  --error: light-dark(#c62f30, #f07071); --band: light-dark(#0f3a73, #0c2c57); }
-:root[data-theme=light] { color-scheme: light }
-:root[data-theme=dark] { color-scheme: dark }
+:root { color-scheme: dark; --display: Gabarito, "IBM Plex Sans", system-ui, sans-serif;
+  --ground: #053a41; --soft: #0b4b53; --rule: #1f626a; --ink: #eefaf7; --quiet: #a5cdca;
+  --subject: #ffc61a; --candidate: #5aa9ff; --baseline: #ff6a4d; --other: #9fb6b5; --error: #ff9d8f; --band: #04292e }
 * { box-sizing: border-box; min-width: 0 }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 "IBM Plex Sans", system-ui, sans-serif; overflow-x: clip }
 a { color: inherit }
 h1, h2, h3, p { margin: 0 }
-h1 { font-size: clamp(1.9rem, 5.2vw, 3rem); line-height: 1.08; font-weight: 600; letter-spacing: -.02em; text-wrap: balance; max-width: 20em }
-h2 { font-size: 1.4rem; line-height: 1.2; font-weight: 600; letter-spacing: -.01em }
-h3 { font-size: 1rem; font-weight: 600 }
-.wide { max-width: 1040px; margin: 0 auto; padding: 0 16px }
+h1 { font: 800 clamp(2rem, 5vw, 3.4rem)/1.02 var(--display); letter-spacing: -.015em; text-wrap: balance; max-width: 18em }
+h2 { font: 700 clamp(1.6rem, 3.4vw, 2.3rem)/1.08 var(--display); letter-spacing: -.01em; text-wrap: balance; max-width: 22em }
+h3 { font: 700 1.15rem/1.25 var(--display) }
+.wide { max-width: 1140px; margin: 0 auto; padding: 0 16px }
 .quiet { color: var(--quiet) }
 .small { font-size: .875rem }
 .error { color: var(--error); font-weight: 500 }
@@ -33,8 +29,8 @@ h3 { font-size: 1rem; font-weight: 600 }
 .top nav b { font-weight: 600; margin-right: auto }
 .top nav a { text-decoration: none; opacity: .8; padding: 12px 0 }
 .top nav a[aria-current] { opacity: 1; box-shadow: inset 0 -2px #fff }
-section { padding: 40px 0 0 }
-section > p { max-width: 44em; margin: 6px 0 14px }
+section { padding: clamp(52px, 8vw, 92px) 0 0 }
+section > p { max-width: 44em; margin: 12px 0 18px }
 .scroll { overflow-x: auto }
 table { border-collapse: collapse; width: 100%; font-size: .875rem }
 th { font-weight: 500; color: var(--quiet); text-align: right; vertical-align: bottom }
@@ -43,7 +39,7 @@ th, td { padding: 6px 0 6px 14px; border-bottom: 1px solid var(--rule) }
 th:first-child, td:first-child { text-align: left; padding-left: 0 }
 code { font: .8rem/1.5 "IBM Plex Mono", monospace; overflow-wrap: anywhere }
 i.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 7px } .keys { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 8px }
-.plan { background: #f2a600 } .run { background: #00b894 } .database { background: #ee7fac } .session { background: #9887ef } .web { background: #6fc276 } .rest { background: #aab3bf }
+.plan { background: #5fb4ff } .run { background: #12a06a } .database { background: #ff9cc2 } .session { background: #8f7bf0 } .web { background: #d3e68c } .rest { background: #9fb6b5 }
 .flame { position: relative; overflow: hidden } .flame button { position: absolute; height: 19px; border: 0; border-radius: 0; padding: 0 4px; margin: 0; overflow: hidden; white-space: nowrap; text-align: left; font: 11px/19px "IBM Plex Mono", monospace; color: #14181f; cursor: pointer; box-shadow: inset -1px 0 var(--ground) } .flame button:hover, .flame button:focus-visible { filter: brightness(1.18); outline: 2px solid var(--ink); outline-offset: -2px } .flame .faint { opacity: .22 }
 footer { padding: 48px 0 64px }
 :focus-visible { outline: 2px solid var(--subject); outline-offset: 2px }

@@ -16,7 +16,7 @@ const score = milestones.map(m => { const close = m.tests - m.faster - m.slower
 
 // One small chart per kind of data: a thin line for every test through the full runs, and a thick one for the middle test.
 const journeyChart = kind => {
-  const those = journeys.filter(j => family(j.backend) === kind && j.steps.length > 1)
+  const those = journeys.filter(j => family(j.backend) === kind && j.steps.length > 1 && j.steps[j.steps.length - 1].milestone === milestones.length)      // a test that the newest run dropped is not followed
   if (!those.length) return ''
   const from = -2, to = 4, last = milestones.length - 1
   const x = m => +(44 + (m - 1) * 312 / last).toFixed(1), y = r => +(184 - 168 * (Math.min(to, Math.max(from, Math.log2(r))) - from) / (to - from)).toFixed(1)
@@ -35,11 +35,7 @@ const wideTests = milestones.length > 1 && firstWide !== latest
 const journeySection = milestones.length < 2 ? '' : `<section id="history"><h2>${wideTests ? `Faster than ${them} on ${percent(firstWide.faster / firstWide.tests)} of the tests on ${escape(firstWide.day)}, on ${percent(latest.faster / latest.tests)} on ${escape(latest.day)}` : 'From run to run'}</h2>` +
   `<p>Each bar is a full run with every test repeated ${Math.min(...milestones.map(m => m.repeats))} times. ${milestones[0].tests < latest.tests / 2 ? `The first one had ${milestones[0].tests} tests, the last one ${latest.tests}. ` : ''}Only the ratio to ${them} is compared between runs, because the machines were not equally fast.</p>` +
   `<p class="keys small"><span><i class="key faster"></i>${Us} faster</span><span><i class="key even"></i>too close to call</span><span><i class="key slower"></i>${Them} faster</span></p><div class="scores">${score}</div>` +
-  `<div class="heading"><h3>Every test, from run to run</h3><div class="switch" role="group" aria-label="Chart type"><button type="button" data-switch="journey" data-show="lines" aria-pressed="true">Lines</button><button type="button" data-switch="journey" data-show="3d" aria-pressed="false">3D</button></div></div>` +
-  `<div data-part="journey" data-key="lines"><p class="quiet">Each thin line is one test, the thick line is the middle one. Above 1×, ${us} is faster. Point at a line for its numbers.</p><div class="figures">${families.map(journeyChart).join('')}</div></div>` +
-  `<div data-part="journey" data-key="3d" hidden><p class="quiet">Each column is one test, each row a full run, the newest in front. Blue rises above ${them}’s level, orange sinks below it. Drag to turn, point at a column for its numbers.</p><canvas id="landscape" class="landscape" tabindex="0" role="img" aria-label="Speed of every test against ${them} in each full run, in 3D. Arrow keys turn it. The same numbers are in the line charts."></canvas><p class="small quiet" id="landscape-read" aria-live="polite"></p></div></section>` +
-  `<script type="application/json" id="journeys">${JSON.stringify({ runs: milestones.map(m => ({ day: m.day, build: m.build.slice(0, 7) })), tests: families.flatMap(f => journeys.filter(j => family(j.backend) === f).sort((a, b) => b.steps[b.steps.length - 1].ratio - a.steps[a.steps.length - 1].ratio)
-    .map(j => ({ f: store(f), n: `${familyTitle(j)}, ${clients(j)}`, r: milestones.map(m => j.steps.find(s => s.milestone === m.milestone)?.ratio ?? null) }))) }).replace(/</g, '\\u003c')}</script>`
+  `<h3>Every test, from run to run</h3><p class="quiet">Each thin line is one test, the thick line is the middle one. Above 1×, ${us} is faster. Point at a line for its numbers.</p><div class="figures">${families.map(journeyChart).join('')}</div></section>`
 
 // One row per fix: what it was in words, and a dot for every test that ran with and without it.
 const gainScale = { from: Math.log2(0.8), to: Math.log2(Math.max(4, ...changes.flatMap(c => c.effects.map(e => e.gain))) * 1.08) }

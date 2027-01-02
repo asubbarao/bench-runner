@@ -1,10 +1,7 @@
-{# What the results page does in the browser: switches, the filter, the 3D view and the flame graph. Plain text, no row. #}
+{# What the results page does in the browser: switches, the filter, the 3D view (pond.tera) and the flame graph. Plain text, no row. #}
 <script>
 {
   const all = (query, root = document) => [...root.querySelectorAll(query)], one = id => document.getElementById(id)
-  const probe = document.body.appendChild(document.createElement('i'))
-  probe.hidden = true
-  const colourOf = name => { probe.style.color = `var(${name})`; return getComputedStyle(probe).color }      // a canvas needs the colour itself
 
   for (const button of all('[data-pick]')) button.addEventListener('click', () => {
     for (const other of all('[data-pick]')) other.setAttribute('aria-pressed', other === button)
@@ -16,7 +13,6 @@
     if (!button) return
     for (const other of all(`[data-switch="${button.dataset.switch}"]`)) other.setAttribute('aria-pressed', other === button)
     for (const part of all(`[data-part="${button.dataset.switch}"]`)) part.hidden = part.dataset.key !== button.dataset.show
-    if (button.dataset.show === '3d') landscape()
   })
 
   // The filter over the list of tests: words and a verdict.
@@ -41,90 +37,36 @@
     })
   }
 
-  // The 3D view: a column per test and full run. Drawn back to front, so nearer columns cover farther ones.
-  let started = false
-  function landscape() {
-    if (started) return
-    started = true
-    const canvas = one('landscape'), read = one('landscape-read'), { runs, tests } = JSON.parse(one('journeys').textContent)
-    let turn = -0.34, lift = 0.52, hover = null, faces = []
-    const wide = 10, deep = 1.5, high = 1.05, rowGap = deep * 1.35
-    const height = ratio => Math.max(-2, Math.min(4, Math.log2(ratio))) * high
-    const gaps = []; let at = 0
-    tests.forEach((t, i) => { if (i && t.f !== tests[i - 1].f) at += 3; gaps.push(at++) })
-    const step = wide * 1.5 / at, xOf = i => gaps[i] * step - wide * 0.75, zOf = r => (r - (runs.length - 1) / 2) * rowGap
-    const draw = () => {
-      const box = canvas.getBoundingClientRect(), scale = devicePixelRatio || 1
-      if (!box.width) return
-      canvas.width = box.width * scale; canvas.height = box.height * scale
-      const c = canvas.getContext('2d'); c.setTransform(scale, 0, 0, scale, 0, 0); c.clearRect(0, 0, box.width, box.height)
-      const cosT = Math.cos(turn), sinT = Math.sin(turn), cosL = Math.cos(lift), sinL = Math.sin(lift)
-      const left = xOf(0) - step, right = xOf(tests.length - 1) + 2 * step, back = zOf(0) - deep * 0.6, front = zOf(runs.length - 1) + deep * 0.6
-      const flat = (x, y, z) => [x * cosT + z * sinT, -y * cosL + (-x * sinT + z * cosT) * sinL]
-      // As large as the canvas allows from this side.
-      const corners = [left, right].flatMap(x => [-2 * high, 4 * high].flatMap(y => [back, front].map(z => flat(x, y, z)))), us = corners.map(p => p[0]), vs = corners.map(p => p[1])
-      const zoom = Math.min((box.width - 64) / (Math.max(...us) - Math.min(...us)), (box.height - 30) / (Math.max(...vs) - Math.min(...vs)))
-      const shiftX = box.width / 2 - 18 - zoom * (Math.max(...us) + Math.min(...us)) / 2, shiftY = box.height / 2 - zoom * (Math.max(...vs) + Math.min(...vs)) / 2
-      const spot = (x, y, z) => { const [u, v] = flat(x, y, z); return [shiftX + u * zoom, shiftY + v * zoom] }
-      const ink = colourOf('--ink'), quiet = colourOf('--quiet'), rule = colourOf('--rule'), ground = colourOf('--ground'), blue = colourOf('--subject'), orange = colourOf('--baseline')
-      const shape = points => { c.beginPath(); points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y)); c.closePath() }
-      const behind = cosT > 0 ? back : front
-      // Lines on the back wall say how high a column is.
-      c.font = '12px "IBM Plex Sans", sans-serif'; c.lineWidth = 1
-      for (const power of [-2, -1, 1, 2, 3, 4]) {
-        const [x1, y1] = spot(left, power * high, behind), [x2, y2] = spot(right, power * high, behind)
-        c.strokeStyle = rule; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke()
-        c.fillStyle = quiet; c.textAlign = 'left'; c.fillText(power < 0 ? `1/${2 ** -power}×` : `${2 ** power}×`, Math.min(x1, x2) + 2, (x1 < x2 ? y1 : y2) - 3)
-      }
-      const columns = []
-      tests.forEach((t, i) => t.r.forEach((ratio, r) => { if (ratio != null) columns.push({ i, r, ratio, x: xOf(i), z: zOf(r) }) }))
-      const far = o => -o.x * sinT + o.z * cosT
-      columns.sort((a, b) => far(a) - far(b))
-      faces = []
-      const column = o => {
-        const h = height(o.ratio), x1 = o.x, x2 = o.x + step * 0.82, z1 = o.z - deep * 0.3, z2 = o.z + deep * 0.3, low = Math.min(0, h), top = Math.max(0, h)
-        const frontZ = cosT > 0 ? z2 : z1, sideX = sinT > 0 ? x1 : x2, colour = o.ratio >= 1 ? blue : orange, lit = hover && hover.i === o.i
-        const face = (points, shade) => { shape(points); c.fillStyle = colour; c.globalAlpha = 1; c.fill(); c.fillStyle = shade > 0 ? '#ffffff' : '#000000'; c.globalAlpha = Math.abs(shade); c.fill(); c.globalAlpha = 1 }
-        const faceFront = [spot(x1, low, frontZ), spot(x2, low, frontZ), spot(x2, top, frontZ), spot(x1, top, frontZ)]
-        const faceSide = [spot(sideX, low, z1), spot(sideX, low, z2), spot(sideX, top, z2), spot(sideX, top, z1)]
-        const faceTop = [spot(x1, top, z1), spot(x2, top, z1), spot(x2, top, z2), spot(x1, top, z2)]
-        face(faceSide, lit ? 0.1 : -0.3); face(faceFront, lit ? 0.35 : -0.08); face(faceTop, lit ? 0.6 : 0.28)
-        faces.push({ o, shapes: [faceSide, faceFront, faceTop] })
-      }
-      const floor = () => { shape([spot(left, 0, back), spot(right, 0, back), spot(right, 0, front), spot(left, 0, front)]); c.globalAlpha = 0.18; c.fillStyle = ground; c.fill(); c.globalAlpha = 1; c.strokeStyle = quiet; c.stroke() }
-      // From above, what hangs below the floor is seen through it.
-      columns.filter(o => o.ratio < 1).forEach(column); floor(); columns.filter(o => o.ratio >= 1).forEach(column)
-      c.fillStyle = ink; c.font = '500 12px "IBM Plex Sans", sans-serif'; c.textAlign = 'left'
-      runs.forEach((run, r) => { const [x, y] = spot(right + step, 0, zOf(r)), text = run.day; c.fillText(text, Math.min(x + 3, box.width - c.measureText(text).width - 2), y + 4) })
-      c.textAlign = 'center'
-      const written = []
-      for (const f of [...new Set(tests.map(t => t.f))]) { const list = tests.map((t, i) => [t, i]).filter(([t]) => t.f === f).map(([, i]) => i), [x, y] = spot((xOf(list[0]) + xOf(list[list.length - 1])) / 2, 0, (cosT > 0 ? front : back) + (cosT > 0 ? 1.1 : -1.1)); half = c.measureText(f).width / 2 + 3; if (!written.some(w => Math.abs(w[0] - x) < w[2] + half && Math.abs(w[1] - y) < 13)) { written.push([x, y, half]); c.fillText(f, x, y + 10) } }
-    }
-    const inside = ([x, y], points) => { let hit = false; for (let i = 0, j = points.length - 1; i < points.length; j = i++) if ((points[i][1] > y) !== (points[j][1] > y) && x < (points[j][0] - points[i][0]) * (y - points[i][1]) / (points[j][1] - points[i][1]) + points[i][0]) hit = !hit; return hit }
-    const point = event => {
-      const box = canvas.getBoundingClientRect(), spotAt = [event.clientX - box.left, event.clientY - box.top]
-      const hit = [...faces].reverse().find(f => f.shapes.some(points => inside(spotAt, points)))?.o ?? null
-      if ((hit?.i ?? -1) !== (hover?.i ?? -1)) { hover = hit; draw() }
-      const t = hit && tests[hit.i]
-      canvas.dataset.tip = t ? `${t.n}, ${t.f}\n${runs.map((run, r) => t.r[r] == null ? '' : `${run.day}, ${run.build}\t${t.r[r].toFixed(2)}×`).filter(Boolean).join('\n')}` : ''
-      read.textContent = t ? `${t.n}, ${t.f}: ${t.r.filter(v => v != null).map(v => v.toFixed(2) + '×').join(', then ')}` : ''
-    }
-    let drag = null
-    canvas.addEventListener('pointerdown', event => { drag = [event.clientX, event.clientY]; canvas.setPointerCapture(event.pointerId); point(event) })
-    canvas.addEventListener('pointerup', () => { drag = null })
-    canvas.addEventListener('pointercancel', () => { drag = null })
-    canvas.addEventListener('pointermove', event => {
-      if (!drag) return point(event)
-      turn += (event.clientX - drag[0]) * 0.006; lift = Math.max(0.12, Math.min(1.35, lift + (event.clientY - drag[1]) * 0.005)); drag = [event.clientX, event.clientY]; canvas.dataset.tip = ''; requestAnimationFrame(draw)
-    })
-    canvas.addEventListener('keydown', event => {
-      const move = { ArrowLeft: [-0.1, 0], ArrowRight: [0.1, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[event.key]
-      if (move) { event.preventDefault(); turn += move[0]; lift = Math.max(0.12, Math.min(1.35, lift + move[1])); draw() }
-    })
-    new ResizeObserver(draw).observe(canvas)
-    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw)
-    draw()
-  }
+{% include "pond.tera" %}
+  const box = one('pond')
+  if (box) pond(box, JSON.parse(one('pond-data').textContent)).then(view => {
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, { runs, show } = JSON.parse(one('pond-data').textContent), buttons = all('[data-run]')
+    let seen = true, last = 0, drag = null, playing = 0
+    box.classList.add('ready')
+    const once = () => requestAnimationFrame(() => { view.step(performance.now()); view.draw(4000) })
+    const loop = now => { if (seen && !document.hidden && now - last > 30) { last = now; view.step(now); view.draw(now) } requestAnimationFrame(loop) }
+    const go = run => { for (const b of buttons) b.setAttribute('aria-pressed', +b.dataset.run === run); view.go(run, calm); if (calm) once() }
+    const stop = () => { clearTimeout(playing); playing = 0; if (one('play')) one('play').textContent = 'Play the runs' }
+    const play = () => { stop(); one('play').textContent = 'Stop'; const next = run => { go(run); playing = run < runs.length - 1 ? setTimeout(next, 1900, run + 1) : setTimeout(stop, 900) }; next(0) }
+    for (const b of buttons) b.addEventListener('click', () => { stop(); go(+b.dataset.run) })
+    one('play')?.addEventListener('click', () => playing ? stop() : play())
+    for (const b of all('[data-pick]')) b.addEventListener('click', () => go(runs.indexOf(b.dataset.pick)))
+    const tell = event => { const rect = box.getBoundingClientRect(), t = drag ? null : view.at(event.clientX - rect.left, event.clientY - rect.top)
+      box.dataset.tip = t ? [`${t.n}, ${t.f}`, ...runs.map((run, r) => t.runs[r] ? `${run}\t${t.runs[r][0].toFixed(2)}×\t${({ faster: 'faster', slower: 'slower' })[t.runs[r][1]] ?? 'too close to call'}` : '').filter(Boolean)].join('\n') : ''
+      box.style.cursor = t ? 'pointer' : ''; return t }
+    box.addEventListener('pointerdown', event => { drag = null; tell(event); if (event.target.closest('button')) return; drag = { x: event.clientX, y: event.clientY, far: 0 } })
+    addEventListener('pointerup', () => { drag = null }); addEventListener('pointercancel', () => { drag = null })
+    box.addEventListener('pointermove', event => {
+      if (!drag) return tell(event)
+      const dx = event.clientX - drag.x, dy = event.clientY - drag.y; drag.far += Math.abs(dx) + Math.abs(dy); if (drag.far > 4) box.dataset.tip = ''
+      view.turnBy(-dx * 0.005, event.pointerType === 'mouse' ? dy * 0.004 : 0); drag.x = event.clientX; drag.y = event.clientY; if (calm) once() })
+    // A click on a column opens its test further down.
+    box.addEventListener('dblclick', event => { const t = tell(event), row = t && all('#tests .test').find(r => r.dataset.test === t.id); if (row) { row.open = true; row.scrollIntoView({ block: 'center', behavior: calm ? 'auto' : 'smooth' }) } })
+    box.addEventListener('keydown', event => { const move = { ArrowLeft: [-0.12, 0], ArrowRight: [0.12, 0], ArrowUp: [0, 0.08], ArrowDown: [0, -0.08] }[event.key]; if (move) { event.preventDefault(); view.turnBy(...move); if (calm) once() } })
+    new ResizeObserver(() => { view.aim(); if (calm) once() }).observe(box)
+    new IntersectionObserver(list => { seen = list[0].isIntersecting }).observe(box)
+    if (calm) once(); else { const first = runs.findIndex((run, r) => r < show && r > 0); if (first > 0 && !one('pond').dataset.still) { view.go(first, true); view.go(show) } requestAnimationFrame(loop) }
+  }).catch(problem => { console.warn(problem); box.classList.add('missing') })
 
   // The flame graph: boxes as [depth, start, width, name, kind], in µs per request.
   if (one('flame-data')) {
