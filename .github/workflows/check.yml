@@ -19,6 +19,11 @@ jobs:
         run: ./bench-runner run examples/two-servers --answers
       - name: Run the first example
         run: ./bench-runner run examples/two-servers --repeats 6 --seconds 1 --warmup 500ms
+      - name: Let two equal servers pass, and stop one that is 20% slower
+        run: |
+          limit() { ./bench-runner run test/slowdown --max-slower 3 --repeats 20 --seconds 1 --warmup 200ms --live off --servers "server IN ('today', '$1')"; }
+          limit same
+          limit '20 slower' && exit 1 || [ $? = 3 ]
       - name: Serve the pages and read the results over HTTP
         timeout-minutes: 2
         run: |
