@@ -2,7 +2,7 @@
 <section>
 {% if running %}{% for r in running %}<p class="small quiet">Now measuring</p>
 <h1>{{ r.test }}{% if r.backend %}, {{ r.backend }}{% endif %}</h1>
-<p>{{ r.server }}, {{ r.connections }} connections. Repeat {{ r.repeat_no }} of {{ r.repeats }}.</p>
+<p>{{ r.server }}, {{ r.connections }} connection{% if r.connections != 1 %}s{% endif %}. Repeat {{ r.repeat_no }} of {{ r.repeats }}.</p>
 <div class="progress" role="progressbar" aria-valuenow="{{ r.done | round }}" aria-valuemin="0" aria-valuemax="100" aria-label="Repeats done"><i style="width: {{ r.done }}%"></i></div>{% endfor %}
 {% else %}<h1>No call is running</h1>{% endif %}
 <p class="small quiet">Run {{ run_id }}, {{ calls_done }} calls finished. <span id="state">Sampled at {{ sampled }} UTC.</span></p>

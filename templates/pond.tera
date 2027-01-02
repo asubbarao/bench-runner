@@ -1,0 +1,133 @@
+{# The 3D view at the top of the results page, part of results_client.tera: one column per test, one island per kind of data, and the water is the
+   baseline's speed. A column's height is the ratio, each doubling the same height. Draws with three.js, which the browser fetches. Plain text, no row. #}
+  const THREE = 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js'
+  async function pond(box, { tests, show = 0 }) {
+    const T = await import(window.THREE_URL ?? THREE)
+    const UP = 2.3, FLOOR = -3.4, gone = FLOOR - 0.3, css = name => new T.Color(getComputedStyle(box).getPropertyValue(name).trim())
+    const paint = { faster: css('--pond-faster'), slower: css('--pond-slower'), even: css('--pond-even') }
+    const sky = css('--pond-sky'), shallow = css('--pond-shallow'), deep = css('--pond-deep')
+    // Islands: the fastest test in the middle, rings around it, and the islands as close together as they go.
+    const ring = n => { const out = [[0, 0]]
+      for (let k = 1; out.length < n; k++) { let q = 0, r = -k; for (const [a, b] of [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]]) for (let i = 0; i < k; i++) { out.push([q, r]); q += a; r += b } }
+      return out.map(([q, r]) => [Math.sqrt(3) * (q + r / 2), 1.5 * r]).sort((a, b) => Math.hypot(...a) - Math.hypot(...b)).slice(0, n) }
+    const islands = [...new Set(tests.map(t => t.f))].map(name => ({ name, list: tests.filter(t => t.f === name).sort((a, b) => b.r - a.r) })).sort((a, b) => b.list.length - a.list.length)
+    const tall = box.clientHeight > box.clientWidth * 0.9, stretch = tall ? [1.15, 0.9] : [1, 1.45]       // a phone stacks the islands, a desk spreads them
+    islands.forEach((isle, n) => {
+      isle.spots = ring(isle.list.length); isle.size = Math.max(...isle.spots.map(s => Math.hypot(...s))) + 1; isle.x = isle.y = 0
+      let best = Infinity
+      for (const o of islands.slice(0, n)) for (let a = 0; a < 2 * Math.PI; a += 0.05) {
+        const far = o.size + isle.size + (tall ? 1.2 : 2.2), x = o.x + far * Math.cos(a), y = o.y + far * Math.sin(a)
+        if (islands.slice(0, n).some(p => Math.hypot(p.x - x, p.y - y) < p.size + isle.size + (tall ? 1.1 : 2.1))) continue
+        const cost = Math.hypot(x * stretch[0], y * stretch[1]) + (!tall && (y > 2 || y * x > 1) ? 9 : 0); if (cost < best) { best = cost; isle.nx = x; isle.ny = y } }
+      if (n) { isle.x = isle.nx; isle.y = isle.ny } })
+    const edge = (axis, sign) => sign * Math.max(...islands.map(i => sign * i[axis] + i.size)), midX = (edge('x', 1) + edge('x', -1)) / 2, midY = (edge('y', 1) + edge('y', -1)) / 2
+    for (const i of islands) { i.x -= midX; i.y -= midY }
+    const wide = (edge('x', 1) - edge('x', -1)) / 2, long = (edge('y', 1) - edge('y', -1)) / 2
+    const cols = islands.flatMap(i => i.list.map((t, n) => ({ ...t, x: i.x + i.spots[n][0], z: i.y + i.spots[n][1] }))), N = cols.length
+    const near = cols.map(c => [0, 1, 2, 3, 4, 5].map(k => cols.findIndex(o => Math.hypot(o.x - c.x - Math.sqrt(3) * Math.cos(k * Math.PI / 3), o.z - c.z - Math.sqrt(3) * Math.sin(k * Math.PI / 3)) < 0.1)))
+    const heightOf = (c, run) => { const s = c.runs[run]; return s ? Math.max(FLOOR + 0.6, UP * Math.log2(s[0])) : gone }
+    const paintOf = (c, run) => paint[c.runs[run]?.[1]] ?? paint.even
+
+    const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'low-power' }), scene = new T.Scene(), camera = new T.PerspectiveCamera(26, 1, 1, 400)
+    renderer.toneMapping = T.NoToneMapping; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap
+    box.prepend(renderer.domElement); scene.background = sky
+    const sun = new T.DirectionalLight(0xfff0d0, 3.1); sun.position.set(-26, 34, 16); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.radius = 5; sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05
+    Object.assign(sun.shadow.camera, { left: -wide - 8, right: wide + 8, top: long + 14, bottom: -long - 10, near: 1, far: 110 }); scene.add(sun, new T.HemisphereLight(0xe8fbff, 0xffe2a8, 1.55))
+
+    const shape = new T.Shape(), r = 0.86, soft = 0.13
+    for (let k = 0; k < 6; k++) { const at = a => [r * Math.cos(a), r * Math.sin(a)], a = (k + 0.5) * Math.PI / 3, [x, y] = at(a), [px, py] = at(a - Math.PI / 3), [nx, ny] = at(a + Math.PI / 3), m = soft
+      shape[k ? 'lineTo' : 'moveTo'](x + (px - x) * m, y + (py - y) * m); shape.quadraticCurveTo(x, y, x + (nx - x) * m, y + (ny - y) * m) }
+    shape.closePath()
+    const solid = new T.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: true, bevelSize: 0.06, bevelThickness: 0.07, bevelSegments: 3, curveSegments: 3 })
+    solid.rotateX(-Math.PI / 2); solid.translate(0, -1.07, 0)
+    const geometry = new T.InstancedBufferGeometry().copy(solid); geometry.instanceCount = N
+    const H = new Float32Array(N), A = new Float32Array(3 * N), B = new Float32Array(3 * N), C = new Float32Array(3 * N), P = new Float32Array(2 * N)
+    cols.forEach((c, i) => P.set([c.x, c.z], 2 * i))
+    const attr = (name, array, size) => { const a = new T.InstancedBufferAttribute(array, size); geometry.setAttribute(name, a); return a }
+    const buffers = [attr('tall', H, 1), attr('nearA', A, 3), attr('nearB', B, 3), attr('tone', C, 3)]; attr('spot', P, 2)
+    const head = `attribute float tall; attribute vec3 nearA, nearB, tone; attribute vec2 spot; varying vec3 vTone, vA, vB, vAt, vSide; varying float vTall;\n`
+    const move = `#include <begin_vertex>\n transformed.y = position.y > -0.5 ? position.y + tall : ${FLOOR.toFixed(1)}; transformed.xz += spot;`
+    const own = new T.MeshStandardMaterial({ roughness: 0.46, metalness: 0 }), lit = { value: -1 }
+    own.onBeforeCompile = s => { s.uniforms.lit = lit; s.uniforms.deep = { value: deep }
+      s.vertexShader = head + s.vertexShader.replace('#include <begin_vertex>', move + ` vTone = tone; vA = nearA; vB = nearB; vTall = tall; vAt = vec3(position.x, transformed.y, position.z); vSide = normal;`)
+      s.fragmentShader = `uniform vec3 deep; varying vec3 vTone, vA, vB, vAt, vSide; varying float vTall;\n` + s.fragmentShader
+        .replace('#include <color_fragment>', `
+          float dark = 1.0; 
+          for (int k = 0; k < 6; k++) { float a = float(k) * 1.0471976; vec2 way = vec2(cos(a), sin(a)); float other = k < 3 ? vA[k] : vB[k - 3];
+            float facing = smoothstep(0.55, 0.95, dot(vSide.xz, way));
+            dark *= 1.0 - 0.62 * facing * (1.0 - smoothstep(-0.1, 2.6, vAt.y - other));
+            float rise = clamp((other - vTall) / 2.2, 0.0, 1.0); dark *= 1.0 - 0.5 * rise * step(0.5, vSide.y) * smoothstep(0.05, 0.86, dot(vAt.xz, way)); }
+          vec3 tint = vTone * mix(1.0, 1.05, step(0.5, vSide.y));
+          diffuseColor.rgb = tint * mix(vec3(0.62, 0.36, 0.2), vec3(1.0), dark) ;`)
+        .replace('#include <opaque_fragment>', `float under = smoothstep(0.0, -3.0, vAt.y); outgoingLight = mix(outgoingLight, deep, under * 0.8);\n#include <opaque_fragment>`) }
+    const columns = new T.Mesh(geometry, own); columns.castShadow = columns.receiveShadow = true; columns.frustumCulled = false
+    const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking }); depth.onBeforeCompile = s => { s.vertexShader = 'attribute float tall; attribute vec2 spot;\n' + s.vertexShader.replace('#include <begin_vertex>', move) }
+    columns.customDepthMaterial = depth; scene.add(columns)
+
+    // The water: foam where a column breaks the surface, a mirror of the columns, and the sun on small waves.
+    const size = 256, half = Math.max(wide, long) + 12, field = new Float32Array(2 * size * size), map = new T.DataTexture(field, size, size, T.RGFormat, T.FloatType); map.minFilter = map.magFilter = T.LinearFilter
+    const shore = () => { field.fill(9); const cell = 2 * half / size, reach = Math.ceil(7 / cell)
+      for (let n = 0; n < N; n++) { if (H[n] < FLOOR) continue
+        const sunk = H[n] < 0.02 ? 1 : 0, ci = Math.round((P[2 * n] + half) / cell), cj = Math.round((P[2 * n + 1] + half) / cell)
+        for (let j = Math.max(0, cj - reach); j < Math.min(size, cj + reach); j++) for (let i = Math.max(0, ci - reach); i < Math.min(size, ci + reach); i++) {
+          const dx = Math.abs((i + 0.5) * cell - half - P[2 * n]), dz = Math.abs((j + 0.5) * cell - half - P[2 * n + 1]), far = Math.max(dx, dx * 0.5 + dz * 0.8660254) - 0.8, k = 2 * (j * size + i) + sunk
+          if (far < field[k]) field[k] = far } }
+      map.needsUpdate = true }
+    const mirror = new T.WebGLRenderTarget(tall ? 512 : 1024, tall ? 512 : 1024, { type: T.HalfFloatType }), eye = new T.PerspectiveCamera(), matrix = new T.Matrix4()
+    const water = new T.Mesh(new T.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, lights: true,
+      uniforms: T.UniformsUtils.merge([T.UniformsLib.lights, { time: { value: 0 }, half: { value: half }, map: { value: null }, mirror: { value: null }, matrix: { value: null }, sky: { value: null }, shallow: { value: null }, deep: { value: null }, sun: { value: new T.Vector3() } }]),
+      vertexShader: `varying vec3 at; varying vec4 seen; uniform mat4 matrix;\n#include <common>\n#include <shadowmap_pars_vertex>\nvoid main() { vec3 objectNormal = vec3(0.,1.,0.); vec3 transformedNormal = normalMatrix * objectNormal; vec4 worldPosition = modelMatrix * vec4(position, 1.0); at = worldPosition.xyz; seen = matrix * worldPosition; gl_Position = projectionMatrix * viewMatrix * worldPosition;\n#include <shadowmap_vertex>\n}`,
+      fragmentShader: `uniform float time, half_; uniform sampler2D map, mirror; uniform vec3 sky, shallow, deep, sun; varying vec3 at; varying vec4 seen;
+        #include <common>\n#include <packing>\n#include <lights_pars_begin>\n#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+        float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+        float waves(vec2 p) { return noise(p * 0.55 + time * 0.16) * 0.6 + noise(p * 1.3 - time * 0.22) * 0.28 + noise(p * 3.1 + time * 0.3) * 0.12; }
+        void main() {
+          vec2 p = at.xz; float e = 0.06, w = waves(p); vec3 n = normalize(vec3((w - waves(p + vec2(e, 0))) / e * 0.24, 1.0, (w - waves(p + vec2(0, e))) / e * 0.24));
+          vec2 both = texture2D(map, p / half_ * 0.5 + 0.5).rg; float d = both.r, clear = smoothstep(0.25, -0.1, both.g); d = any(greaterThan(abs(p), vec2(half_ * 0.98))) ? 9.0 : d;
+          vec3 look = normalize(cameraPosition - at); float glance = 0.06 + 0.94 * pow(1.0 - max(dot(look, n), 0.0), 4.0);
+          float shade = getShadowMask();
+          vec3 body = mix(shallow, deep, smoothstep(0.0, 6.5, d + (w - 0.5) * 2.2)); body *= mix(0.62, 1.0, shade);
+          vec4 m = texture2D(mirror, seen.xy / seen.w + n.xz * 0.035); vec3 back = mix(sky, m.rgb, m.a);
+          vec3 c = mix(body, back, clamp(glance * 1.15 + m.a * 0.2, 0.0, 0.8));
+          float foam = (1.0 - clear) * (smoothstep(0.34, 0.2, d + (w - 0.5) * 0.45) + 0.55 * smoothstep(0.1, 0.0, abs(d - 0.75 - 0.25 * sin(time * 0.7 + w * 5.0)) - 0.02 + (w - 0.4) * 0.12));
+          c = mix(c, vec3(1.0) * mix(0.72, 1.0, shade), clamp(foam, 0.0, 1.0) * 0.85);
+          c += vec3(1.0, 0.95, 0.8) * pow(max(dot(normalize(sun + look), n), 0.0), 420.0) * 1.6 * shade;
+          float far = smoothstep(40.0, 120.0, length(at.xz)); c = mix(c, sky, far);
+          gl_FragColor = vec4(c, mix(mix(0.8, 1.0, max(smoothstep(0.0, 4.0, d), max(foam, far))), 0.3, clear));
+          #include <colorspace_fragment>
+        }`.replace(/half_/g, 'halfSize') }))
+    const u = water.material.uniforms; u.halfSize = { value: half }; u.map.value = map; u.mirror.value = mirror.texture; u.matrix.value = matrix; u.sky.value = sky; u.shallow.value = shallow; u.deep.value = deep; u.sun.value = sun.position.clone().normalize()
+    water.receiveShadow = true; scene.add(water)
+    const floor = new T.Mesh(new T.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: deep })); floor.position.y = FLOOR - 0.05; scene.add(floor)
+
+    const fill = (heights, tones) => { H.set(heights); cols.forEach((c, i) => { A.set([0, 1, 2].map(k => near[i][k] < 0 ? -9 : H[near[i][k]]), 3 * i); B.set([3, 4, 5].map(k => near[i][k] < 0 ? -9 : H[near[i][k]]), 3 * i); tones[i].toArray(C, 3 * i) }); buffers.forEach(b => b.needsUpdate = true) }
+    let turn = 0, tilt = tall ? 0.72 : 0.5, run = show
+    const labels = islands.map(i => { const el = document.createElement('div'); el.className = 'isle'; el.innerHTML = '<b></b><span></span>'; el.firstChild.textContent = i.name; box.append(el); return { el, i, at: new T.Vector3() } })
+    const words = () => labels.forEach(l => { const those = l.i.list.filter(t => t.runs[run]), up = those.filter(t => t.runs[run][1] === 'faster').length; l.el.lastChild.textContent = those.length ? `${up} of ${those.length} faster` : 'not measured yet' })
+    const aim = () => { const w = box.clientWidth, h = box.clientHeight, aspect = w / h; renderer.setPixelRatio(Math.min(devicePixelRatio, 2)); renderer.setSize(w, h)
+      camera.aspect = aspect; const t = Math.tan(camera.fov * Math.PI / 360), away = Math.max((wide * 1.04 + 1) / (t * aspect), (long * Math.sin(tilt) + 5.2) / t) + long * (tall ? 0.35 : 0.5)
+      const mid = new T.Vector3(0, 1.6, 0); camera.position.set(mid.x + away * Math.sin(turn) * Math.cos(tilt), mid.y + away * Math.sin(tilt), mid.z + away * Math.cos(turn) * Math.cos(tilt)); camera.lookAt(mid); camera.setViewOffset(w, h, 0, -h * (tall ? 0.02 : 0.075), w, h); camera.updateMatrixWorld() }
+    const draw = time => { u.time.value = time / 1000
+      eye.copy(camera); eye.position.y = -camera.position.y; eye.up.set(0, -1, 0); eye.lookAt(0, -1.6, 0); eye.updateMatrixWorld(); eye.projectionMatrix.copy(camera.projectionMatrix)
+      eye.up.set(0, 1, 0); matrix.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(eye.projectionMatrix).multiply(eye.matrixWorldInverse)
+      water.visible = floor.visible = false; const bg = scene.background; scene.background = null; renderer.setRenderTarget(mirror); renderer.setClearColor(0, 0); renderer.clear(); renderer.clippingPlanes = [new T.Plane(new T.Vector3(0, 1, 0), 0)]; renderer.render(scene, eye); renderer.clippingPlanes = []
+      renderer.setRenderTarget(null); scene.background = bg; water.visible = floor.visible = true; renderer.render(scene, camera)
+      for (const l of labels) { const top = Math.max(0.2, ...cols.map((c, i) => c.f === l.i.name ? H[i] - Math.hypot(c.x - l.i.x, c.z - l.i.y) * 0.25 : 0)); l.at.set(l.i.x, top + 1.1, l.i.y).project(camera); l.el.style.transform = `translate(-50%, -100%) translate(${((l.at.x + 1) / 2 * box.clientWidth).toFixed(1)}px, ${((1 - l.at.y) / 2 * box.clientHeight).toFixed(1)}px)` } }
+    let from = cols.map(() => gone), to = from, toneFrom = cols.map(c => paintOf(c, run).clone()), toneTo = toneFrom, start = 0, moving = false
+    const ease = t => 1 - Math.pow(1 - t, 3)
+    const step = now => { if (!moving) return; const all = cols.map((c, i) => { const t = Math.min(1, Math.max(0, (now - start - Math.hypot(c.x, c.z) * 14) / 900)); return [from[i] + (to[i] - from[i]) * ease(t), toneFrom[i].clone().lerp(toneTo[i], t), t] })
+      fill(all.map(a => a[0]), all.map(a => a[1])); shore(); if (all.every(a => a[2] === 1)) moving = false }
+    const go = (next, quick) => { run = next; from = [...H]; to = cols.map(c => heightOf(c, run)); toneFrom = cols.map((c, i) => new T.Color().fromArray(C, 3 * i)); toneTo = cols.map(c => paintOf(c, run)); words()
+      if (quick) { fill(to, toneTo); shore(); moving = false } else { start = performance.now(); moving = true } }
+    fill(from, toneFrom); go(run, true); aim(); draw(4000)
+    const ray = new T.Raycaster(), at = (x, y) => { ray.setFromCamera(new T.Vector2(x / box.clientWidth * 2 - 1, 1 - y / box.clientHeight * 2), camera)
+      const { origin: o, direction: d } = ray.ray; let hit = -1, first = Infinity
+      for (let n = 0; n < N; n++) { if (H[n] < FLOOR) continue
+        const ox = o.x - P[2 * n], oz = o.z - P[2 * n + 1], a = d.x * d.x + d.z * d.z, b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - 0.78, root = b * b - a * c, roof = (H[n] - o.y) / d.y, rx = ox + d.x * roof, rz = oz + d.z * roof
+        let t = rx * rx + rz * rz < 0.78 ? roof : Infinity
+        if (root > 0) { const side = (-b - Math.sqrt(root)) / a, y = o.y + d.y * side; if (y < H[n] && y > Math.min(0, H[n])) t = Math.min(t, side) }
+        if (t < first) { first = t; hit = n } }
+      return cols[hit] ?? null }
+    return { go, aim, draw, step, at, get run() { return run }, turnBy: (a, b) => { turn += a; tilt = Math.min(1.25, Math.max(0.2, tilt + b)); aim() }, get moving() { return moving } }
+  }
