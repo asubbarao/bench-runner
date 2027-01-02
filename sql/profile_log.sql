@@ -91,6 +91,12 @@ FROM profiled_loads;
 -- The layers in a few groups, for people: what a chart calls them and the class that gives them their colour (templates/page.tera).
 CREATE OR REPLACE VIEW layer_groups AS SELECT place, title, css, layers FROM project_layer_groups;
 
+-- The stacks in a folded file, which templates/profile.tera and live_perf.tera write: a stack a line, its frames split by ';', then a space and the number of samples.
+-- A frame can have spaces too, as in `operator new(unsigned long)`, so the number is what follows the last one. A line without a number is an error.
+CREATE OR REPLACE MACRO read_folded(path) AS TABLE
+SELECT list_filter(string_split(regexp_replace(line, ' [^ ]*$', ''), ';'), lambda f: f <> '') AS frames, regexp_extract(line, '[^ ]*$')::BIGINT AS samples
+FROM (SELECT UNNEST(string_split(content, chr(10))) AS line FROM read_text(path)) WHERE line <> '';
+
 -- The boxes of a flame graph, one graph per profiled load: every start of a stack is one box, as wide as the CPU time spent under it.
 -- Sorting the stacks puts the parts of every box side by side. `stack_table` has the columns of profiled_stacks.
 CREATE OR REPLACE MACRO flame_layout(stack_table) AS TABLE
