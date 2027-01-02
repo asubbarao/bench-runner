@@ -11,32 +11,12 @@
 | `shellfs` | Runs the load generator and reads `ss`, `perf` and `/proc` | [query-farm/shellfs](https://github.com/query-farm/shellfs) |
 | `quickjs` | Draws the results page | [quackscience/duckdb-quickjs](https://github.com/quackscience/duckdb-quickjs) |
 | `duckfn_kuva` | Live charts as SVG, about 3 ms each, with nothing loaded from the internet | [shijianjs/duckfn-kuva](https://github.com/shijianjs/duckfn-kuva) |
-| `quack_flamegraph` | Reads profiler stacks as tables | [kevintruong/quack-flamegraph](https://github.com/kevintruong/quack-flamegraph) |
 
 Quackapi comes the usual way, so you can also use it on its own:
 
 ```sql
 INSTALL quackapi FROM community;
 LOAD quackapi;
-```
-
-## Flame graphs: build `quack_flamegraph`
-
-Its download does not load in DuckDB 2.0 yet. Everything but `profile` and `--live flame` works without it. To have those, build it on x86-64. The script that adds the
-metadata comes with the [extension CI tools](https://github.com/duckdb/extension-ci-tools).
-
-```bash
-git clone https://github.com/duckdb/extension-ci-tools
-git clone https://github.com/kevintruong/quack-flamegraph && cd quack-flamegraph && git checkout 253fab90
-sed -i 's/version = "~1.10505.0"/version = "=1.20000.2"/' Cargo.toml && cargo build --release
-python3 ../extension-ci-tools/scripts/append_extension_metadata.py -l target/release/libquack_flamegraph.so \
-  -n quack_flamegraph -p linux_amd64 -dv v1.2.0 -ev 0.1.0 --abi-type C_STRUCT -o quack_flamegraph.duckdb_extension
-```
-
-Install the file from the runner's folder, and run `./bench-runner install` again to see that it works:
-
-```bash
-./tools/duckdb -unsigned -c "FORCE INSTALL '/path/to/quack_flamegraph.duckdb_extension'"
 ```
 
 ## What else was considered
@@ -49,6 +29,7 @@ means run on DuckDB 2.0.0, "read" means judged from its documentation or source.
 | `stats_duck` | tried, a candidate | Has `mann_whitney_u`, `ttest_2samp` and `bootstrap`, which could replace the runner's rule for `too close to call` |
 | `duckdb_query_flow` | not on DuckDB 2.0.0 | Shows running queries stage by stage. Its code needs a DuckDB 2.0.1 interface. Try it again after the upgrade, for slow analytical routes: it samples every 100 ms by default, and its own benchmark reports about 1 ms per query |
 | `sazgar` | tried, out | CPU and memory per process, but each call waits 200 ms and gives a percentage. `/proc` gives exact counters in about 3 ms. Reconsider for a runner on macOS, which has no `/proc` |
+| `quack_flamegraph` | used until January 2027, out | Reads profiler stacks as tables. Its download loads only in DuckDB 1.5.5, and the macro `read_folded` in `sql/profile_log.sql` does the same |
 | `system_stats` | tried, out | Memory and network of the whole machine, not of one server |
 | `miniplot` | tried, out | Many chart types, but its pages load Plotly from a CDN |
 | `quack_metrics` | read, out | Rates and latency for the `quack` protocol, not for HTTP |
