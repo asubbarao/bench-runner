@@ -13,7 +13,7 @@ the servers, sends each the same requests in turn, checks that their answers mat
 - **It keeps everything.** Exact commands, versions, latency percentiles, CPU, memory and every answer are rows in DuckDB and Parquet, so you can ask your own questions later.
 - **It checks itself.** It says when the machine changed speed in the middle of a run, and [which techniques it uses and why](docs/TECHNIQUES.md).
 - **You can watch.** A live page shows each server's rate, latency, CPU and memory, and a flame graph of where the time goes.
-- **It works in a script.** The last line it prints is JSON, and the exit code says whether to trust the run.
+- **It works in a script.** The last line it prints is JSON, and the exit code says whether to trust the run. With `--max-slower 3` it [fails a pull request](docs/GUIDE.md#stop-a-pull-request-that-makes-something-slower) that makes a test clearly slower.
 
 ## Try it
 
@@ -87,7 +87,7 @@ A 95% range is wrong 1 time in 20: of 20 tests where nothing changed, expect one
 
 Results stay in `my-setup/results`, which git ignores. Name a run with `--run-id monday`, or it gets the time as its name.
 `--until-clear` stops repeating a test once its result is clear, and `./bench-runner trace my-setup` draws every single request as a heat map.
-[docs/GUIDE.md](docs/GUIDE.md) covers the exit codes and JSON, every table, resuming a run, starting runs over HTTP, and profiling.
+What comes next is in [docs/ROADMAP.md](docs/ROADMAP.md). [docs/GUIDE.md](docs/GUIDE.md) covers the exit codes and JSON, every table, resuming a run, starting runs over HTTP, and profiling.
 
 ## Watch it run
 

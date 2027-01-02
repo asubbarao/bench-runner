@@ -4,7 +4,8 @@ usage() { cat <<'U'
 Usage: bench-runner COMMAND SETUP [options]
 
   install   download duckdb, oha and the DuckDB extensions, and say what works. It needs no SETUP
-  run       run the tests and print the comparison. The last line is JSON; exit code 0: valid, 2: finished with problems or not complete, 1: could not run
+  run       run the tests and print the comparison. The last line is JSON; exit code 0: valid, 2: finished with problems or not complete,
+            3: slower than --max-slower allows, 1: could not run
   profile   run the tests once with a profiler attached, to see where the time goes
   trace     record every request of one load per test and server, and draw them as a heat map: trace.html
   serve     keep running: pages at / and /live, and POST /runs starts a run
@@ -20,6 +21,7 @@ SETUP is a folder with a setup.sql (docs/SETUP.md) and maybe an env.
   --repeats N        how often each test runs (10)          --seconds N   length of one measurement (5)
   --warmup TIME      load before each measurement (2s)      --batch N     stop after N more repeats; the same --run-id goes on
   --until-clear      stop repeating a test once its result is clear: looks every 10 repeats from 20 on, with new server starts in between. --repeats is then the most (100)
+  --max-slower N     fail with exit code 3 if a test is clearly more than N percent slower than what it is compared with. For a check on pull requests: 3, with --repeats 20
   --answers          no load: ask every test's sample once and compare the answers. Picks all tests unless --tests is given
   --run-id NAME      name of the run. The same name again resumes it
   --label SERVER=TEXT  say which build a server is, such as a commit. May be repeated
@@ -39,14 +41,14 @@ tests="kind = 'speed'" servers="kind = 'compare'" labels='' query=''
 declare -A given=()                                  # what the command line says wins over the setup's env file
 while [ $# -gt 0 ]; do
     case "$1" in
-        --tests | --servers | --repeats | --seconds | --warmup | --batch | --run-id | --label | --results | --live) [ $# -gt 1 ] || fail "$1 needs a value" ;;
+        --tests | --servers | --repeats | --seconds | --warmup | --batch | --run-id | --label | --results | --live | --max-slower) [ $# -gt 1 ] || fail "$1 needs a value" ;;
     esac
     case "$1" in
         --answers) given[ANSWERS_ONLY]=yes; [ "$tests" = "kind = 'speed'" ] && tests=true; shift; continue ;;
         --until-clear) given[UNTIL_CLEAR]=yes; shift; continue ;;
         --tests) tests=$2 ;; --servers) servers=$2 ;; --repeats) given[REPEATS]=$2 ;; --seconds) given[LOAD_SECONDS]=$2 ;; --warmup) given[WARMUP]=$2 ;; --batch) given[BATCH]=$2 ;;
         --run-id) given[RUN_ID]=$2 ;; --label) case "$2" in *=*) labels+="$2"$'\n' ;; *) fail "--label wants SERVER=TEXT" ;; esac ;;
-        --results) given[RESULTS_DIR]=$(realpath -m "$2") ;; --live) given[LIVE]=$2 ;;
+        --results) given[RESULTS_DIR]=$(realpath -m "$2") ;; --live) given[LIVE]=$2 ;; --max-slower) given[MAX_SLOWER]=$2 ;;
         *) [ "$command" = sql ] && [ -z "$query" ] || fail "unknown option $1"; query=$1; shift; continue ;;
     esac
     shift 2
@@ -64,6 +66,11 @@ mkdir -p "$RESULTS_DIR" || exit 1
 [ -n "$UNTIL_CLEAR" ] && export REPEATS=${REPEATS:-100} BATCH=${BATCH:-10}
 case "$command" in run | profile | trace) export RUN_ID=${RUN_ID:-$(date -u +%Y%m%d-%H%M%S)}
     case "$RUN_ID" in *[!A-Za-z0-9._-]*) fail "--run-id may have letters, digits, dots, dashes and underscores" ;; esac ;; esac
+if [ "$command" = run ] && [ -n "$MAX_SLOWER" ]; then
+    [[ "$MAX_SLOWER" =~ ^[0-9]{1,2}(\.[0-9]+)?$ ]] || fail "--max-slower wants a percentage from 0 to 99, such as 3"
+    [ -z "$ANSWERS_ONLY" ] || fail "--max-slower needs a load, and --answers makes none"
+    [ "${REPEATS:-10}" -ge 6 ] || fail "--max-slower needs at least 6 repeats to tell a slowdown from noise, and better 20"
+fi
 # Cores: one for the runner, one for the load, the rest for the servers.
 cores=$(nproc)
 if [ "$cores" -ge 4 ]; then : "${SERVER_CPUS:=0-$((cores - 3))}" "${RUNNER_CPUS:=$((cores - 2))}" "${LOAD_CPUS:=$((cores - 1))}"
@@ -84,7 +91,14 @@ sql=$RUNNER_HOME/sql
 load() { local given="LOAD_$1" file="$EXTENSIONS_DIR/$2.duckdb_extension"; if [ -n "${!given}" ]; then echo "LOAD ${!given}"; elif [ -n "$EXTENSIONS_DIR" ] && [ -f "$file" ]; then echo "LOAD '$file'"; else echo "LOAD $2"; fi; }
 model=(-f "$sql/runner.sql" -f "$sql/defaults.sql" -f setup.sql -f "$sql/plan.sql" -f "$sql/log.sql" -f "$sql/changes.sql" -f "$sql/ladder.sql" -f "$sql/trace_log.sql" -f "$sql/metrics.sql" -f "$sql/compare.sql" -f "$sql/profile_log.sql")
 picks=(-c "CREATE OR REPLACE VIEW picked_tests AS FROM tests WHERE ($tests)" -c "CREATE OR REPLACE VIEW picked_servers AS FROM servers WHERE ($servers)")
+# Quackapi lists all its settings when it starts. They go to quackapi.log, so that what a run prints is its result.
+quiet() { sed -u -e "/^quackapi: server defaults applied:$/{w $RESULTS_DIR/quackapi.log
+d}" -e "/^quackapi\.http_client=/{w $RESULTS_DIR/quackapi.log
+d}" -e "/ (WHY: .*)$/{w $RESULTS_DIR/quackapi.log
+d}"; }
 runner() { local database=$1; shift; taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$database" "$@"; }
+# A descriptor of its own, closed for the runner: servers that outlive the run would otherwise keep the filter, and whoever waits for it, alive.
+filter() { exec {errors}> >(quiet >&2); }
 has() { said=$("$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null :memory: -c "$1" 2>&1 > /dev/null); }       # $said is what DuckDB answered
 
 for need in "$(load RUNNER_QUACKAPI quackapi)" "$(load TERA tera)" "$(load SHELLFS shellfs)"; do has "$need" || fail "this fails in $RUNNER_BIN: $need. README.md says where the extensions come from. DuckDB says: $said"; done
@@ -128,15 +142,19 @@ run | profile | trace)
         steps=(); for ((done = 0; done < REPEATS; done += BATCH)); do steps+=(-f "$sql/plan_size.sql" -f "$sql/run.sql"); done
         steps+=(-f "$sql/plan_size.sql" -c ".output" -f "$sql/report.sql")
     fi
+    filter
     [ ${#live[@]} -gt 0 ] && echo "bench-runner: run $RUN_ID, live at http://127.0.0.1:$PAGE_PORT/live" >&2
-    runner "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" "${live[@]}" "${steps[@]}" | tee "$RESULTS_DIR/report.txt"
+    runner "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" "${live[@]}" "${steps[@]}" 2>&"$errors" {errors}>&- | tee "$RESULTS_DIR/report.txt"
     [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
+    exec {errors}>&-
     [ "$command" != run ] && exit 0
-    case "$(tail -n 1 "$RESULTS_DIR/report.txt" | jq -r .valid 2> /dev/null)" in true) exit 0 ;; false) exit 2 ;; *) exit 1 ;; esac ;;
+    case "$(tail -n 1 "$RESULTS_DIR/report.txt" | jq -r 'if (.valid and (.not_judged // 0) == 0) | not then "do not judge" elif (.too_slow // []) != [] then "too slow" else "fine" end' 2> /dev/null)" in
+        fine) exit 0 ;; 'do not judge') exit 2 ;; 'too slow') exit 3 ;; *) exit 1 ;; esac ;;
 serve)
     [ ${#live[@]} -gt 0 ] || fail "serve needs the live page"
     start=(-f "$sql/api_start.sql")
     has "$(load RUNNER_QUACKAPI quackapi); SET quackapi_job_workers = 1" || { start=(); echo "bench-runner: POST /runs is off, because this quackapi has no background jobs yet (0.3.0 has them). The pages and GET /runs work" >&2; }
+    filter
     exec taskset -c "$RUNNER_CPUS" "$RUNNER_BIN" -unsigned -no-agent -batch -init /dev/null "$RESULTS_DIR/runs.duckdb" "${engine[@]}" -cmd ".output $RESULTS_DIR/start.log" "${model[@]}" -f "$sql/live_log.sql" "${pages[@]}" "${picks[@]}" \
-        -f "$sql/live.sql" -f "$sql/api.sql" "${start[@]}" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('tail --pid=\$PPID -f /dev/null |')" ;;
+        -f "$sql/live.sql" -f "$sql/api.sql" "${start[@]}" -f "$sql/serve.sql" -c ".output" -c "SELECT 'http://127.0.0.1:$PAGE_PORT' AS serving" -c "SELECT content FROM read_text('tail --pid=\$PPID -f /dev/null |')" 2>&"$errors" {errors}>&- ;;
 esac

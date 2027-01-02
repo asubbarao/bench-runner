@@ -9,7 +9,8 @@ The last line that `run` prints is JSON, and the exit code says whether to trust
 | Exit code | Meaning |
 |---|---|
 | 0 | Everything ran and nothing failed |
-| 2 | Do not judge this run: something failed, or it is not complete. `problems` and `calls_missing` say what |
+| 2 | Do not judge this run: something failed, or it is not complete. `problems` and `calls_missing` say what. With `--max-slower`, also a test without a verdict |
+| 3 | Only with `--max-slower`: a test is slower than that allows. `too_slow` lists them |
 | 1 | It could not run |
 
 Every repeat measures the servers one right after the other, in a shuffled order, so noise on the machine hits both. That gives one
@@ -22,6 +23,7 @@ ratio per repeat. The table `comparison` has a row per test and server:
 | `ratio_low`, `ratio_high` | The 95% range of that median, from a sign test, so it does not assume a bell curve |
 | `precision` | Half the range as a part of the ratio: 0.03 is give or take 3% |
 | `difference_under` | The largest lead that the range leaves open. `too close to call` with 0.04 means that neither is more than 4% ahead |
+| `slower_by_at_least` | How far even the best end of the range is below 1: 0.05 is at least 5% slower. 0 if the range reaches 1 |
 | `judged_on` | Requests per second, or 99th percentile latency for tests with a fixed rate. If a server answers less than 95% of that rate, the test is judged on requests per second. Above 1 is always better |
 | `verdict` | See below |
 
@@ -91,6 +93,47 @@ Open http://127.0.0.1:8200/live during a run, or `/` for the results so far. `PA
 
 Watching from outside cost nothing measurable on small answers and about 2% on Postgres lookups, for both servers alike. The rate shown is too low
 for tests that reconnect for every request, and for servers that close every connection, and latency is wrong for tests with a fixed rate. The final results do not use either.
+
+## Stop a pull request that makes something slower
+
+`--max-slower 3` ends with exit code 3 if a test is clearly more than 3% slower than the server it is compared with. Clearly means the whole 95% range, so
+noise alone rarely fails it. Describe two servers, one from each version of the code, and run both in the same job. Machines differ from one job to the next, so a number saved
+from an earlier job is no use here.
+
+```yaml
+name: Speed
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5                                # the pull request, merged into its target
+      - uses: actions/checkout@v5
+        with: { ref: "${{ github.base_ref }}", path: before }    # the target as it is now
+      - uses: actions/checkout@v5
+        with: { repository: asubbarao/bench-runner, path: bench-runner }
+      - run: ./bench-runner/bench-runner install
+      # build both versions here
+      - run: ./bench-runner/bench-runner run my-setup --max-slower 3 --repeats 20 --seconds 1 --warmup 500ms
+```
+
+In `my-setup/setup.sql`, one `start_command` starts the server in this folder and the other the one in `before`, with `against` naming the second.
+
+Tried on 2 January 2027 on 12 of GitHub's Linux machines, of five processor models, with 20 repeats and the servers in [`test/slowdown`](../test/slowdown), which do nothing but count:
+
+| The second server was | Failed the limit of 3% |
+|---|---|
+| the same | 0 of 24 tests |
+| 5% slower | 19 of 24 |
+| 10% slower | 24 of 24 |
+| 20% slower | 24 of 24 |
+
+Real servers swing more. On saved results of Quackapi against FastAPI with slowdowns put in afterwards, 20 repeats caught 30% of those of 5%, 81% of 10% and 98% of 20%, and 1 of 735
+tests without one failed. So it stops big mistakes, and small ones can still add up over many pull requests.
+
+It needs at least 6 repeats. A test that got no verdict ends the run with 2, not 0, so a broken test can't pass.
 
 ## Which step of the SQL takes the time
 
