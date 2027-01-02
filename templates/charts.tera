@@ -222,7 +222,7 @@ const header = `<header class="answer${hasPond ? ' deep' : ''}">${pondBox}<div c
 
 const style = `<style>
 .answer { position: relative; background: linear-gradient(var(--pond-sky), var(--pond-deep) 78%); color: #04292e; --pond-faster: #ffc61a; --pond-slower: #ff4f38; --pond-even: #f3f1e6; --pond-sky: #bfeee6; --pond-shallow: #5fd6c9; --pond-deep: #0f8f96 }
-.answer.deep { height: clamp(600px, calc(100svh - 52px), 900px); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between } .answer:not(.deep) { padding: 0 0 36px }
+.answer.deep { height: clamp(720px, calc(100svh - 52px), 900px); overflow: hidden; display: flex; flex-direction: column; justify-content: space-between } .answer:not(.deep) { padding: 0 0 36px }
 .words { position: relative; width: 100%; padding-top: 26px; pointer-events: none } .words button { pointer-events: auto } .words h1 { margin: 4px 0 8px; max-width: 15em } .words p { max-width: 40em } .words .when { opacity: .75 }
 .pond { position: absolute; inset: 0; touch-action: pan-y; cursor: grab } .pond:active { cursor: grabbing } .pond canvas { display: block; opacity: 0; transition: opacity .5s } .pond.ready canvas { opacity: 1 } .pond.missing::after { content: "The 3D picture needs WebGL and a connection. Every number in it is in the list of tests below."; position: absolute; inset: 45% 16px auto; text-align: center }
 .isle { position: absolute; left: 0; top: 0; text-align: center; white-space: nowrap; font-size: .8125rem; line-height: 1.2; pointer-events: none; opacity: 0; text-shadow: 0 0 5px #d3f5ee, 0 0 10px #d3f5ee, 0 0 16px #d3f5ee } .ready .isle { opacity: 1 } .isle b { display: block; font: 700 1.1rem/1.15 var(--display) }
